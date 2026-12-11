@@ -3,8 +3,9 @@ import { printerCodeFromOcr } from "./printer-code-ocr";
 
 export type ScanTarget = "printerCode" | "serial";
 export type ScanBox = { x0: number; y0: number; x1: number; y1: number };
-export type ScanMatch = { value: string; boxes: ScanBox[]; confidences: number[] };
-export type PaddleItem = { text: string; score: number; poly: Array<[number, number]> };
+export type ScanPolygon = Array<[number, number]>;
+export type ScanMatch = { value: string; boxes: ScanBox[]; confidences: number[]; polygons?: ScanPolygon[] };
+export type PaddleItem = { text: string; score: number; poly: ScanPolygon };
 export const minimumOcrConfidence = 0.9;
 
 function textBox({ poly }: PaddleItem): ScanBox {
@@ -19,7 +20,10 @@ export function findValidCode(items: PaddleItem[], target: ScanTarget): ScanMatc
   const matchFrom = (group: typeof readable): ScanMatch | null => {
     const text = group.map((item) => item.text).join("");
     const value = target === "printerCode" ? printerCodeFromOcr(text) : isSerialValid(text) ? clean(text) : undefined;
-    return value ? { value, boxes: group.map((item) => item.box), confidences: group.map((item) => item.score) } : null;
+    return value ? {
+      value, boxes: group.map((item) => item.box),
+      confidences: group.map((item) => item.score), polygons: group.map((item) => item.poly),
+    } : null;
   };
   for (const item of readable) {
     const match = matchFrom([item]);

@@ -43,7 +43,7 @@ button { cursor:pointer; }
 .camera-flip-hint, .camera-hint { margin:8px 0 0; color:#d6e8e5; text-align:center; font-size:12px; font-weight:700; }
 .camera-hint { min-height:18px; }
 .camera-hint i { display:inline-block; width:8px; height:8px; margin-right:5px; border-radius:50%; background:var(--mint); animation:pulse 1s infinite; }
-.result-box { position:absolute; display:block; border:1px solid #35e2b5; border-radius:2px; pointer-events:none; }
+.result-box { fill:none; stroke:#35e2b5; stroke-width:1; pointer-events:none; }
 .continue-scan, .redo-scan { min-height:46px; padding:6px; border-radius:12px; font-weight:800; }
 .continue-scan { border:0; background:var(--mint); color:#062c2e; }
 .redo-scan { border:1px solid #9bb1ba; background:#ffffff12; color:#e5f0f2; }
@@ -213,7 +213,6 @@ button { cursor:pointer; }
 .camera-denominations button.chosen { border-color:var(--mint); background:var(--mint); color:#062c2e; }
 .camera-denominations button:focus-visible, .camera-toolbar button:focus-visible, .result-actions button:focus-visible { outline:2px solid white; outline-offset:2px; }
 .camera-captures {
-  --capture-height:clamp(42px,11dvh,100px);
   display:grid;
   grid-template-columns:repeat(2,minmax(0,1fr));
   gap:8px;
@@ -225,9 +224,8 @@ button { cursor:pointer; }
 .camera-capture-active { border-color:var(--mint); }
 .camera-capture > span { color:#b7cbd1; font-size:11px; }
 .camera-capture > strong { color:#f2f7f8; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:clamp(12px,3vw,20px); line-height:1.2; }
-.camera-capture-slot { display:grid; place-items:center; height:var(--capture-height); border-radius:5px; background:#020b12; }
-.camera-capture-photo { position:relative; overflow:hidden; border-radius:4px; }
-.camera-capture-photo img { display:block; width:100%; height:100%; object-fit:contain; }
+.camera-capture-slot { height:clamp(42px,11dvh,100px); overflow:hidden; border-radius:5px; background:#020b12; }
+.camera-capture-photo { display:block; width:100%; height:100%; }
 .result-actions {
   width:min(520px,100%);
   margin:auto auto 0;

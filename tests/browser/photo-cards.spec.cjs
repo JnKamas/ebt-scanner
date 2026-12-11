@@ -64,7 +64,12 @@ test('complete scans retain paired crops for review and remove the banknote afte
   await expect(review.getByText(note.serial, { exact: true })).toBeVisible();
   await expect(review.getByRole('img', { name: 'Captured serial number' })).toBeVisible();
   await expect(review.getByRole('img', { name: 'Captured printer code' })).toBeVisible();
-  await expect(review.locator('.camera-captures img').first()).toHaveAttribute('alt', 'Captured printer code');
+  await expect(review.locator('.camera-captures [role="img"]').first()).toHaveAttribute('aria-label', 'Captured printer code');
+  const [printerSize, serialSize] = await review.locator('.camera-capture-photo').evaluateAll(photos => photos.map(photo => {
+    const { width, height } = photo.getBoundingClientRect();
+    return { width, height };
+  }));
+  expect(printerSize).toEqual(serialSize);
   await expect(review.getByText('OCR confidence', { exact: false })).toHaveCount(0);
   const [printer, serial] = await review.locator('.camera-capture').evaluateAll(captures =>
     captures.map(capture => {
@@ -275,6 +280,12 @@ test('serial review waits for a choice and Next note keeps the reusable printer 
   await review.getByRole('button', { name: 'Next note', exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.cameraRequests)).toBe(3);
   await expect(review).toHaveCount(0);
+  await expect(page.locator('.camera-hint')).toContainText('already queued');
+  const predictionsAtWarning = await page.evaluate(() => {
+    window.ocrItems = [];
+    return window.ocrPredictions;
+  });
+  await expect.poll(() => page.evaluate(() => window.ocrPredictions)).toBeGreaterThan(predictionsAtWarning + 2);
   await expect(page.locator('.camera-hint')).toContainText('already queued');
   await page.evaluate(value => { window.ocrItems = [value]; }, item('X00000000011'));
   await expect(review.getByText('X00000000011', { exact: true })).toBeVisible();

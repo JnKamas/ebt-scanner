@@ -24,6 +24,7 @@ type PaddleEngine = Awaited<ReturnType<typeof createOcrWorker>>;
 type OcrStatus = "loading" | "ready" | "error";
 
 const scanLocationHint = "Enter the country, postal code, and city before scanning.";
+const queuedSerialHint = "This serial number is already queued. Scan a different banknote.";
 
 function hasScanLocation({ country, postalCode, city }: Pick<Note, "country" | "postalCode" | "city">) {
   return Boolean(country.trim() && postalCode.trim() && city.trim());
@@ -34,18 +35,11 @@ function ScanCapture({ capture, value, label, active, field }: { capture?: ScanP
     <span>{label}</span>
     {field || <strong>{active ? "Scanning…" : value}</strong>}
     <div className="camera-capture-slot">
-      {capture && !active && <div className="camera-capture-photo" style={{
-        aspectRatio: `${capture.width} / ${capture.height}`,
-        width: `min(100%, calc(var(--capture-height) * ${capture.width / capture.height}))`,
-      }}>
-        <img src={capture.image} alt={`Captured ${label.toLowerCase()}`} />
-        {capture.boxes.map((box, index) => <i key={index} className="result-box" aria-hidden="true" style={{
-          left: `${box.x0 / capture.width * 100}%`,
-          top: `${box.y0 / capture.height * 100}%`,
-          width: `${(box.x1 - box.x0) / capture.width * 100}%`,
-          height: `${(box.y1 - box.y0) / capture.height * 100}%`,
-        }} />)}
-      </div>}
+      {capture && !active && <svg className="camera-capture-photo" role="img" aria-label={`Captured ${label.toLowerCase()}`} viewBox={`0 0 ${capture.width} ${capture.height}`}>
+        <image href={capture.image} width={capture.width} height={capture.height} />
+        {capture.boxes.map((box, index) => <rect key={index} className="result-box" vectorEffect="non-scaling-stroke"
+          x={box.x0} y={box.y0} width={box.x1 - box.x0} height={box.y1 - box.y0} />)}
+      </svg>}
     </div>
   </section>;
 }
@@ -546,7 +540,6 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
       context.drawImage(video, cropX, cropY, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight);
       const pixels = context.getImageData(0, 0, cropWidth, cropHeight);
       if (!cameraActiveRef.current || request !== cameraRequestRef.current) return;
-      setCameraHint(ocrRef.current ? "Recognizing the guide area…" : "Preparing on-device recognition…");
       const ocr = await getOcr();
       if (!cameraActiveRef.current || request !== cameraRequestRef.current) return;
       // The SDK defaults to a minimum-side limit, which enlarges narrow guide
@@ -556,17 +549,17 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
       const match = findValidCode(result?.items ?? [], target);
       if (match && cameraActiveRef.current && request === cameraRequestRef.current && target === targetRef.current) {
         if (target === "serial" && batchScanRef.current && notesRef.current.some((note) => note.serial === match.value)) {
-          setCameraHint("That serial is already queued. Show the next banknote, or close the camera to review the queue.");
+          setCameraHint(queuedSerialHint);
           return;
         }
-        // Crop the original camera pixels so the saved photo keeps its orientation.
         const crop = cropScanPhoto(canvas, canvas.width, canvas.height, match);
         finishLiveScan(target, crop);
         return;
       }
-      if (cameraActiveRef.current && request === cameraRequestRef.current && target === targetRef.current) setCameraHint(`Still looking for the ${labelFor(target)}…`);
     } catch {
-      if (cameraActiveRef.current && request === cameraRequestRef.current) setCameraHint("Could not read that view. Try more light or move closer.");
+      if (cameraActiveRef.current && request === cameraRequestRef.current && target === targetRef.current) {
+        setCameraHint((current) => current === queuedSerialHint ? current : "Could not read that view. Try more light or move closer.");
+      }
     } finally {
       readingFrameRef.current = false;
       if (cameraActiveRef.current && request === cameraRequestRef.current) scheduleFrame();
@@ -898,7 +891,7 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
           <div ref={cameraFrameRef} className="camera-frame" aria-hidden="true" />
         </div>
         {!cameraPreviewOnly && scanTarget === "serial" && codeOk && !carriedPrinterCodeRef.current && <p className="camera-flip-hint">Turn the note over and centre the serial number in the guide.</p>}
-        <p className="camera-hint">{previewReady && <i />} {previewReady ? cameraHint : cameraPending ? "Allow camera access if your browser asks." : "Getting the preview ready..."}</p>
+        <p className="camera-hint" aria-live="polite">{previewReady && <i />} {previewReady ? cameraHint : cameraPending ? "Allow camera access if your browser asks." : "Getting the preview ready..."}</p>
         {!cameraPreviewOnly && <button type="button" className="edit-camera-codes" onClick={() => enterCodesManually()}>Enter codes manually</button>}
       </>}
     </div>}

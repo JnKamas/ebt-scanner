@@ -46,7 +46,12 @@ test('only explicit Scan opens the camera; both codes are captured in one sessio
   await expect(printerPhoto).toBeVisible();
   await expect(scanner.getByText('R001I1', { exact: true })).toBeVisible();
   await expect(scanner.getByText('Scanning serial number', { exact: true })).toBeVisible();
-  expect(await printerPhoto.evaluate(image => [image.naturalWidth, image.naturalHeight, getComputedStyle(image).transform])).toEqual([24, 94, 'none']);
+  const [uprightWidth, uprightHeight] = await printerPhoto.evaluate(photo => {
+    const { width, height } = photo.viewBox.baseVal;
+    return [width, height];
+  });
+  expect(uprightWidth).toBeGreaterThanOrEqual(94);
+  expect(uprightHeight).toBeLessThanOrEqual(26);
   expect(await scanner.locator('video').evaluate(video => video.srcObject === window.originalStream)).toBe(true);
   await expect(scanner.locator('.result-box')).toHaveCount(1);
   await scanner.getByRole('button', { name: '€50', exact: true }).click();
