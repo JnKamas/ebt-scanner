@@ -84,9 +84,8 @@ test('the real local OCR worker prepares and processes a camera crop under produ
   await expect(page.locator('.ocr-progress-error')).toHaveCount(0);
   await expect(page.locator('.ocr-progress')).toHaveCount(0, { timeout: 90000 });
   expect(await page.evaluate(() => window.cameraRequests)).toBe(0);
-  await page.getByRole('button', { name: 'Choose €20', exact: true }).click();
   await fillLocation(page);
-  await page.locator('.field-row').first().getByRole('button', { name: 'Scan', exact: true }).click();
+  await page.getByRole('button', { name: 'Scan', exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.realOcrPredictions), { timeout: 30000 }).toBeGreaterThan(0);
   expect(await page.evaluate(() => window.cameraRequests)).toBe(1);
   const closeCamera = page.getByRole('button', { name: 'Close camera', exact: true });

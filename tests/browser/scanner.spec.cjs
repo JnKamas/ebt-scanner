@@ -6,7 +6,6 @@ async function ready(page, withLocation = true, preferences) {
   await setup(page, { preferences });
   await page.goto('/');
   if (withLocation) await fillLocation(page);
-  await page.getByRole('button', { name: 'Choose €20', exact: true }).click();
   await expect(page.locator('.ocr-progress')).toHaveCount(0);
 }
 
@@ -17,7 +16,11 @@ async function attached(page) {
 test('only explicit Scan opens the camera; both codes are captured in one session', async ({ page }) => {
   await ready(page, false);
   const scans = page.getByRole('button', { name: 'Scan', exact: true });
-  await expect(scans).toHaveCount(2);
+  await expect(scans).toHaveCount(1);
+  await expect(page.getByRole('group', { name: 'Banknote denomination' })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Printer code' })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Serial number' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add note to queue' })).toHaveCount(0);
   for (const scan of await scans.all()) await expect(scan).toBeDisabled();
   await expect(page.getByText('Enter the country, postal code, and city before scanning.')).toBeVisible();
   await fillLocation(page);
@@ -29,10 +32,9 @@ test('only explicit Scan opens the camera; both codes are captured in one sessio
     await field.fill(value);
   }
   for (const scan of await scans.all()) await expect(scan).toBeEnabled();
-  await page.locator('label[for="printer-code"]').click();
-  await page.locator('#printer-code').click();
+  await page.getByLabel('Comment').click();
   expect(await page.evaluate(() => window.cameraRequests)).toBe(0);
-  await page.locator('.field-row').first().getByRole('button', { name: 'Scan', exact: true }).click();
+  await page.getByRole('button', { name: 'Scan', exact: true }).click();
   const scanner = page.getByRole('dialog', { name: 'Scan banknote with camera' });
   await expect(scanner.locator('video')).toBeVisible();
   await attached(page);
@@ -51,7 +53,6 @@ test('only explicit Scan opens the camera; both codes are captured in one sessio
   await expect(scanner.getByRole('button', { name: '€50', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(printerPhoto).toBeVisible();
   await expect(page.getByText('OCR confidence', { exact: false })).toHaveCount(0);
-  await expect(page.locator('#printer-code')).toHaveValue('R001I1');
   expect(await page.evaluate(() => window.cameraStops)).toBe(0);
   expect(await page.evaluate(() => ({
     rawPixels: window.lastOcrSources[0] instanceof ImageData,
@@ -75,7 +76,7 @@ test('low-confidence text and all-digit false matches never stop a live scan', a
   await ready(page);
   await page.clock.install();
   await page.evaluate(values => { window.ocrItems = values; }, [item('R001I1', 0.89), item('111111')]);
-  await page.locator('.field-row').first().getByRole('button', { name: 'Scan', exact: true }).click();
+  await page.getByRole('button', { name: 'Scan', exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.ocrPredictions)).toBeGreaterThan(1);
   await expect(page.getByRole('img', { name: 'Captured printer code' })).toHaveCount(0);
   let timeoutMessage;
@@ -97,7 +98,7 @@ test('missing frames still close the camera after 15 seconds', async ({ page }) 
   await page.evaluate(() => Object.defineProperty(HTMLVideoElement.prototype, 'videoWidth', { get: () => 0, configurable: true }));
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 1000));
-  await page.locator('.field-row').first().getByRole('button', { name: 'Scan', exact: true }).click();
+  await page.getByRole('button', { name: 'Scan', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await attached(page);
   await page.clock.fastForward(14999);
@@ -112,7 +113,7 @@ test('failed video playback still closes the camera after 15 seconds', async ({ 
   await page.evaluate(() => { HTMLMediaElement.prototype.play = async () => { throw new Error('playback blocked'); }; });
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 1000));
-  await page.locator('.field-row').first().getByRole('button', { name: 'Scan', exact: true }).click();
+  await page.getByRole('button', { name: 'Scan', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await attached(page);
   await page.clock.fastForward(15000);
@@ -124,7 +125,7 @@ test('failed frame pixel read still closes the camera after 15 seconds', async (
   await page.evaluate(() => { CanvasRenderingContext2D.prototype.getImageData = () => { throw new Error('pixel read failed'); }; });
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 1000));
-  await page.locator('.field-row').first().getByRole('button', { name: 'Scan', exact: true }).click();
+  await page.getByRole('button', { name: 'Scan', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await expect(page.locator('.camera-preview')).toHaveAttribute('aria-busy', 'false');
   await page.clock.fastForward(15000);
@@ -140,7 +141,7 @@ test('camera acquisition shows a stable loading cover before the live view', asy
       return acquire(constraints);
     };
   });
-  await page.locator('.field-row').first().getByRole('button', { name: 'Scan', exact: true }).click();
+  await page.getByRole('button', { name: 'Scan', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Preparing camera' })).toBeVisible();
   await expect(page.locator('.live-label')).toBeHidden();
@@ -166,7 +167,7 @@ test('switching to a separately configured serial camera keeps both codes in the
       return acquire(constraints);
     };
   });
-  await page.locator('.field-row').first().getByRole('button', { name: 'Scan', exact: true }).click();
+  await page.getByRole('button', { name: 'Scan', exact: true }).click();
   await attached(page);
   await page.evaluate(value => {
     window.originalScanner = document.querySelector('.camera-sheet');
@@ -190,7 +191,7 @@ test('closing the loading panel stops a camera granted after cancellation', asyn
       return acquire(constraints);
     };
   });
-  await page.locator('.field-row').first().getByRole('button', { name: 'Scan', exact: true }).click();
+  await page.getByRole('button', { name: 'Scan', exact: true }).click();
   await expect(page.locator('.preview-loading')).toBeVisible();
   await page.getByRole('button', { name: 'Close camera' }).click();
   await page.evaluate(() => window.allowCamera());
@@ -208,7 +209,7 @@ test('preview warmup does not consume any of the 15-second live scan window', as
       return 1;
     };
   });
-  await page.locator('.field-row').first().getByRole('button', { name: 'Scan', exact: true }).click();
+  await page.getByRole('button', { name: 'Scan', exact: true }).click();
   await expect.poll(() => page.evaluate(() => Boolean(window.showReadyFrame))).toBe(true);
   await page.clock.fastForward(5000);
   await expect(page.locator('.preview-loading')).toBeVisible();
@@ -223,7 +224,7 @@ test('preview warmup does not consume any of the 15-second live scan window', as
 test('browsers without video-frame callbacks still reveal a usable preview', async ({ page }) => {
   await ready(page);
   await page.evaluate(() => { HTMLVideoElement.prototype.requestVideoFrameCallback = undefined; });
-  await page.locator('.field-row').first().getByRole('button', { name: 'Scan', exact: true }).click();
+  await page.getByRole('button', { name: 'Scan', exact: true }).click();
   await expect(page.locator('.camera-preview')).toHaveAttribute('aria-busy', 'false');
   await expect(page.locator('.preview-loading')).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => window.ocrPredictions)).toBeGreaterThan(0);

@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { setup, note } = require('./fixtures.cjs');
+const { setup, note, openManualCodes } = require('./fixtures.cjs');
 
 test('queue survives Strict Mode startup and development never registers a worker', async ({ page }) => {
   await setup(page, { notes: [note] });
@@ -15,16 +15,18 @@ test('queue survives Strict Mode startup and development never registers a worke
 test('draft fields, red validation, and early flags survive a reload', async ({ page }) => {
   await setup(page);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Choose €20', exact: true }).click();
   await page.getByLabel('Country', { exact: true }).fill('Slovakia');
   await page.getByLabel('City', { exact: true }).fill('Bratislava');
+  await page.getByLabel('Postal code', { exact: true }).fill('811 01');
   await page.getByLabel('Comment').fill('shop');
+  await openManualCodes(page);
   await page.locator('#printer-code').fill('R');
-  await expect(page.locator('.field-invalid')).toHaveCount(1);
+  await expect(page.locator('.camera-code-field input[aria-invalid=true]')).toHaveCount(1);
   await expect(page.locator('.banknote-flag')).toHaveCount(1);
   await page.locator('#serial-number').fill('MA');
   await expect(page.locator('#serial-number')).toHaveAttribute('aria-invalid', 'true');
   await page.reload();
+  await openManualCodes(page);
   await expect(page.locator('#printer-code')).toHaveValue('R');
   await expect(page.locator('#serial-number')).toHaveValue('MA');
   await expect(page.getByRole('textbox', { name: 'Country', exact: true })).toHaveValue('Slovakia');
@@ -34,9 +36,12 @@ test('draft fields, red validation, and early flags survive a reload', async ({ 
   await page.locator('#printer-code').fill('R001A1');
   await page.locator('#serial-number').fill(note.serial);
   await expect(page.locator('.field-invalid')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Close camera' }).click();
   await page.getByLabel('Comment').fill('line one\nline two');
-  await page.getByRole('button', { name: /Add note to queue/ }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Comment:' })).toBeVisible();
+  await openManualCodes(page);
+  await page.getByRole('button', { name: 'Finish', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Comment:' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close camera' }).click();
   await page.getByRole('button', { name: 'Settings' }).click();
   await expect(page.getByText('Comment: use at most')).toHaveCount(0);
 });

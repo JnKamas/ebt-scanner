@@ -46,4 +46,9 @@ async function fillLocation(page) {
   await page.getByLabel('Postal code', { exact: true }).fill('811 01');
   await page.getByLabel('City', { exact: true }).fill(note.city);
 }
-module.exports = { setup, note, fillLocation };
+async function openManualCodes(page) {
+  await page.getByRole('button', { name: 'Scan', exact: true }).click();
+  await page.getByRole('button', { name: 'Enter codes manually', exact: true }).click();
+  await page.getByRole('button', { name: '€20', exact: true }).click();
+}
+module.exports = { setup, note, fillLocation, openManualCodes };

@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { setup, note, fillLocation } = require('./fixtures.cjs');
+const { setup, note, fillLocation, openManualCodes } = require('./fixtures.cjs');
 const item = text => ({ text, score: 0.95, poly: [[10, 10], [100, 10], [100, 30], [10, 30]] });
 
 async function history(page) {
@@ -9,7 +9,6 @@ async function history(page) {
 async function start(page, options) {
   await setup(page, options);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Choose \u20ac20', exact: true }).click();
   await expect(page.locator('.ocr-progress')).toHaveCount(0);
   await history(page);
   if (!options?.notes?.length) await expect(page.getByRole('heading', { name: 'No banknotes yet', exact: true })).toBeVisible();
@@ -17,8 +16,9 @@ async function start(page, options) {
 }
 async function printerScan(page) {
   await page.evaluate(value => { window.ocrItems = [value]; }, item('R001A1'));
-  await page.locator('.field-row').first().getByRole('button', { name: 'Scan', exact: true }).click();
+  await page.getByRole('button', { name: 'Scan', exact: true }).click();
   await expect(page.getByRole('img', { name: 'Captured printer code' })).toBeVisible();
+  await page.getByRole('button', { name: '€20', exact: true }).click();
 }
 async function counts(page) {
   return page.evaluate(async () => {
@@ -153,13 +153,13 @@ test('banknote save failures retain the paired record for one retry without bloc
   await start(page);
   await fillLocation(page);
   await printerScan(page);
-  await page.getByRole('button', { name: 'Close camera' }).click();
+  await page.getByRole('button', { name: 'Enter codes manually' }).click();
   await page.locator('#serial-number').fill(note.serial);
   await page.evaluate(() => {
     const open = indexedDB.open.bind(indexedDB); window.failBanknoteStorage = true;
     indexedDB.open = (...args) => { if (window.failBanknoteStorage && args[0] === 'ebt-scan-photos') throw new DOMException('Quota exceeded', 'QuotaExceededError'); return open(...args); };
   });
-  await page.getByRole('button', { name: /Add note to queue/ }).click();
+  await page.getByRole('button', { name: 'Finish', exact: true }).click();
   await expect(page.locator('main .notice[role="alert"]')).toContainText('Banknote records could not be saved');
   await page.getByRole('button', { name: /^Queue/ }).click();
   await expect(page.locator('.note-list article')).toHaveCount(1);
@@ -236,13 +236,13 @@ test('confirmed submission removes crops and pending saves after an initial reco
   await start(page, { signedIn: true });
   await fillLocation(page);
   await printerScan(page);
-  await page.getByRole('button', { name: 'Close camera' }).click();
+  await page.getByRole('button', { name: 'Enter codes manually' }).click();
   await page.locator('#serial-number').fill(note.serial);
   await page.evaluate(() => {
     const open = indexedDB.open.bind(indexedDB); window.failBanknoteStorage = true;
     indexedDB.open = (...args) => { if (window.failBanknoteStorage && args[0] === 'ebt-scan-photos') throw new DOMException('Quota exceeded', 'QuotaExceededError'); return open(...args); };
   });
-  await page.getByRole('button', { name: /Add note to queue/ }).click();
+  await page.getByRole('button', { name: 'Finish', exact: true }).click();
   await expect(page.locator('main .notice[role="alert"]')).toContainText('Banknote records could not be saved');
   await page.evaluate(() => { window.failBanknoteStorage = false; });
   await page.route('**/api/ebt/notes', route => route.fulfill({ json: { results: route.request().postDataJSON().notes.map(note => ({ id: note.id, result: { status: 0 } })) } }));
@@ -257,7 +257,9 @@ test('serial review waits for a choice and Next note keeps the reusable printer 
   await page.clock.install();
   await start(page);
   await fillLocation(page);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('checkbox', { name: 'Use this printer code for multiple notes' }).check();
+  await page.getByRole('button', { name: 'Entry', exact: true }).click();
   await printerScan(page);
   await page.evaluate(value => { window.ocrItems = [value]; }, item(note.serial));
   const review = page.getByRole('dialog', { name: 'Review scanned banknote' });
@@ -287,16 +289,17 @@ test('a serial scan with a missing printer code retains its value without queuin
   await start(page);
   await fillLocation(page);
   await page.evaluate(value => { window.ocrItems = [value]; }, item(note.serial));
-  await page.locator('.field-row').last().getByRole('button', { name: 'Scan', exact: true }).click();
+  await openManualCodes(page);
+  await page.getByRole('button', { name: 'Scan serial number', exact: true }).click();
   const review = page.getByRole('dialog', { name: 'Review scanned banknote' });
   await expect(review.getByText(note.serial, { exact: true })).toBeVisible();
   await expect(review.getByText('Missing', { exact: true })).toBeVisible();
   await review.getByRole('button', { name: 'Finish', exact: true }).click();
-  await expect(page.locator('.camera-sheet')).toHaveCount(0);
+  await expect(review.getByRole('alert')).toContainText('Printer code:');
+  await review.getByRole('button', { name: 'Edit codes' }).click();
   await expect(page.locator('#serial-number')).toHaveValue(note.serial);
-  await expect(page.locator('.entry-panel [role="status"]')).toContainText('Printer code:');
   await page.locator('#printer-code').fill('R001A1');
-  await page.getByRole('button', { name: /Add note to queue/ }).click();
+  await page.getByRole('button', { name: 'Finish', exact: true }).click();
   await page.getByRole('button', { name: /^Queue/ }).click();
   await expect(page.locator('.note-list article')).toHaveCount(1);
 });

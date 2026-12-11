@@ -1,13 +1,12 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import AppInformation from "./app-information";
 import { EntryLocationFields, PersonalProfile, SubmissionReceipts } from "./ebt-account-tools";
 import { EbtAccount, Receipt, SubmissionResult, submissionStatus } from "../lib/ebt";
 import BanknoteFlag from "./banknote-flag";
 import CountryFlag from "./country-flag";
-import BanknotePhotoCard from "./banknote-photo-card";
 import BanknoteQueueList from "./banknote-queue-list";
 import { saveScanNoteCard, deleteScanNoteCard, ScanPhoto } from "../lib/scan-photos";
 import { cropScanPhoto } from "../lib/scan-photo-crop";
@@ -30,10 +29,10 @@ function hasScanLocation({ country, postalCode, city }: Pick<Note, "country" | "
   return Boolean(country.trim() && postalCode.trim() && city.trim());
 }
 
-function ScanCapture({ capture, value, label, active }: { capture?: ScanPhoto; value: string; label: string; active: boolean }) {
+function ScanCapture({ capture, value, label, active, field }: { capture?: ScanPhoto; value: string; label: string; active: boolean; field?: ReactNode }) {
   return <section className={`camera-capture${active ? " camera-capture-active" : ""}`} aria-label={label}>
     <span>{label}</span>
-    <strong>{active ? "Scanning…" : value}</strong>
+    {field || <strong>{active ? "Scanning…" : value}</strong>}
     <div className="camera-capture-slot">
       {capture && !active && <div className="camera-capture-photo" style={{
         aspectRatio: `${capture.width} / ${capture.height}`,
@@ -100,6 +99,8 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
   const [cameraHint, setCameraHint] = useState("");
   const [previewReady, setPreviewReady] = useState(false);
   const [reviewingNote, setReviewingNote] = useState(false);
+  const [editingCodes, setEditingCodes] = useState(false);
+  const [scanMessage, setScanMessage] = useState("");
   const [latestPhotos, setLatestPhotos] = useState<Partial<Record<ScanTarget, ScanPhoto>>>({});
   const [unsavedCards, setUnsavedCards] = useState<Array<{ note: Note; photos: Partial<Record<ScanTarget, ScanPhoto>>; submitted: boolean }>>([]);
   const pendingCardCropsRef = useRef<Record<string, Partial<Record<ScanTarget, ScanPhoto>>>>({});
@@ -298,7 +299,7 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
   const codeOk = isCodeValid(clean(draft.printerCode));
   const denominationOk = denominations.includes(draft.denomination);
   const scanLocationOk = hasScanLocation(draft);
-  const canScan = denominationOk && scanLocationOk && ocrStatus === "ready" && !isScanning && !cameraPending;
+  const canScan = scanLocationOk && ocrStatus !== "loading" && !isScanning && !cameraPending;
   const batch = useMemo(() => submissionBatch(notes), [notes]);
   const total = useMemo(() => notes.reduce((sum, note) => sum + Number(note.denomination), 0), [notes]);
   const notesPerHit = account && Number(account.totalhits) > 0 ? (Number(account.totalbills) / Number(account.totalhits)).toFixed(1) : "—";
@@ -310,8 +311,9 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
 
   function chooseDenomination(value: string) {
     if (value === draftRef.current.denomination) return;
+    setScanMessage("");
     // A code inherited from the previous banknote cannot be reused across denominations.
-    const clearPrinter = reusePrinterCode && (!cameraOpen || carriedPrinterCodeRef.current);
+    const clearPrinter = reusePrinterCode && carriedPrinterCodeRef.current;
     updateDraft((current) => ({ ...current, denomination: value, printerCode: clearPrinter ? "" : current.printerCode }));
     if (!clearPrinter) return;
     carriedPrinterCodeRef.current = false;
@@ -406,11 +408,22 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
     setIsScanning(false);
     setPreviewReady(false);
     setReviewingNote(false);
+    setEditingCodes(false);
   }
 
   function stopCamera() {
     releaseCamera();
     setCameraOpen(false);
+    setScanMessage("");
+  }
+
+  function enterCodesManually(message = "") {
+    releaseCamera();
+    setCameraOpen(true);
+    setCameraPreviewOnly(false);
+    setEditingCodes(true);
+    setReviewingNote(true);
+    setScanMessage(message);
   }
 
   async function getOcr() {
@@ -445,16 +458,14 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
   }
 
   function acceptScannedNote(scanNext: boolean) {
-    const queued = addNote(true);
-    if (queued && scanNext) {
+    if (!addNote()) return;
+    if (scanNext) {
       void openCamera(reusePrinterCode ? "serial" : "printerCode", false, true);
       return;
     }
     stopCamera();
-    if (queued) {
-      setTab("queue");
-      setMessages((current) => ({ ...current, queue: "Banknote added to the queue. Review or edit it here before submitting." }));
-    }
+    setTab("queue");
+    setMessages((current) => ({ ...current, queue: "Banknote added to the queue. Review or edit it here before submitting." }));
   }
 
   function redoLiveScan(target: ScanTarget) {
@@ -563,17 +574,13 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
   }
 
   async function openCamera(target: ScanTarget, previewOnly = false, batchScan = false, reviewAfterPrinter = false) {
-    if (!previewOnly && !denominations.includes(draftRef.current.denomination)) {
-      setMessage("Choose a denomination before scanning a banknote.");
-      return;
-    }
     if (!previewOnly && !hasScanLocation(draftRef.current)) {
       stopCamera();
       setMessage(scanLocationHint);
       return;
     }
     if (!previewOnly && !ocrRef.current) {
-      setMessage(ocrStatus === "error" ? "Scanner preparation failed. Try preparing it again." : "Scanner is still preparing. Please wait a moment.");
+      enterCodesManually(ocrStatus === "error" ? "Text recognition could not start. Enter the codes manually or try the scanner again." : "Text recognition is still preparing. You can enter the codes manually.");
       return;
     }
     targetRef.current = target;
@@ -582,10 +589,13 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
     setScanTarget(target);
     setCameraHint(`Looking for the ${labelFor(target)}…`);
     if (!navigator.mediaDevices?.getUserMedia) {
-      setMessage("Live camera is unavailable here. Open the app at localhost and allow camera access in your browser settings, or enter the values manually.");
+      const message = "Live camera is unavailable. Check your browser’s camera permissions or enter the codes manually.";
+      if (previewOnly) setMessage(message);
+      else enterCodesManually(message);
       return;
     }
     releaseCamera();
+    setScanMessage("");
     setCameraOpen(true);
     const request = ++cameraRequestRef.current;
     setCameraPending(true);
@@ -620,10 +630,15 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
       setMessage("");
     } catch (error) {
       if (request !== cameraRequestRef.current) return;
-      stopCamera();
-      setMessage(error instanceof DOMException && error.name === "NotAllowedError"
-        ? "Camera access was blocked. Allow this site to use your camera in browser settings, then click Scan again."
-        : "Could not start this camera. Close other camera apps or choose another camera in Settings, then click Scan again.");
+      const message = error instanceof DOMException && error.name === "NotAllowedError"
+        ? "Camera access was blocked. Allow it in your browser settings or enter the codes manually."
+        : "Could not start this camera. Close other camera apps, choose another camera in Settings, or enter the codes manually.";
+      if (previewOnly) {
+        stopCamera();
+        setMessage(message);
+      } else {
+        enterCodesManually(message);
+      }
     } finally {
       if (request === cameraRequestRef.current) setCameraPending(false);
     }
@@ -663,11 +678,11 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
     );
   }
 
-  function addNote(keepLocationAndComment = false) {
+  function addNote() {
     const currentDraft = draftRef.current;
     const errors = noteErrors(currentDraft);
     if (errors.length) {
-      setMessage(errors.join(" "));
+      setScanMessage(errors.join(" "));
       return false;
     }
     const newNote: Note = { ...currentDraft, serial: clean(currentDraft.serial), printerCode: clean(currentDraft.printerCode), id: crypto.randomUUID(), createdAt: new Date().toISOString() };
@@ -675,9 +690,8 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
     queuePhotoWrite(() => storePhotoCard(newNote, latestPhotos));
     carriedPrinterCodeRef.current = reusePrinterCode;
     setLatestPhotos((current) => reusePrinterCode && current.printerCode?.value === clean(currentDraft.printerCode) ? { printerCode: current.printerCode } : {});
-    const nextDraft = keepLocationAndComment ? { ...currentDraft, serial: "", printerCode: reusePrinterCode ? clean(currentDraft.printerCode) : "" } : { ...blankDraft(), denomination: currentDraft.denomination, country: currentDraft.country, city: currentDraft.city, postalCode: currentDraft.postalCode, printerCode: reusePrinterCode ? clean(currentDraft.printerCode) : "" };
+    const nextDraft = { ...currentDraft, serial: "", printerCode: reusePrinterCode ? clean(currentDraft.printerCode) : "" };
     updateDraft(() => nextDraft);
-    setMessage("Added to your local submission queue.");
     return true;
   }
 
@@ -832,6 +846,7 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
 
   const printerPhoto = latestPhotos.printerCode?.value === draft.printerCode ? latestPhotos.printerCode : undefined;
   const serialPhoto = latestPhotos.serial?.value === draft.serial ? latestPhotos.serial : undefined;
+  const scanTitle = editingCodes ? "Enter banknote details" : reviewingNote ? "Review scanned banknote" : "Scan banknote with camera";
 
   return <main className="shell">
     {showDemoTools && <aside className="develop-demo-link"><Link href="/demo">Open visual demo</Link><small>Fake notes and hits, separate from your banknotes.</small></aside>}
@@ -846,9 +861,9 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
       {ocrStatus === "error" ? <button type="button" onClick={() => void getOcr().catch(() => undefined)}>Try again</button> : <i aria-hidden="true"><b /></i>}
     </section>}
 
-    {cameraOpen && <div className="camera-sheet" role="dialog" aria-label={reviewingNote ? "Review scanned banknote" : "Scan banknote with camera"}>
+    {cameraOpen && <div className="camera-sheet" role="dialog" aria-label={scanTitle}>
       <div className="camera-toolbar">
-        <span aria-live="polite">{reviewingNote ? "Review banknote" : cameraPreviewOnly ? `Camera preview for ${labelFor(scanTarget)}` : `Scanning ${labelFor(scanTarget)}`}</span>
+        <span aria-live="polite">{reviewingNote ? scanTitle : cameraPreviewOnly ? `Camera preview for ${labelFor(scanTarget)}` : `Scanning ${labelFor(scanTarget)}`}</span>
         <button type="button" onClick={stopCamera} aria-label="Close camera">×</button>
       </div>
       {!cameraPreviewOnly && <>
@@ -856,16 +871,24 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
           {denominations.map((value) => <button type="button" key={value} className={draft.denomination === value ? "chosen" : ""} aria-pressed={draft.denomination === value} onClick={() => chooseDenomination(value)} disabled={cameraPending}>€{value}</button>)}
         </div>
         <div className="camera-captures">
-          <ScanCapture capture={printerPhoto} value={draft.printerCode || (reviewingNote ? "Missing" : "Waiting")} label="Printer code" active={!reviewingNote && scanTarget === "printerCode"} />
-          <ScanCapture capture={serialPhoto} value={draft.serial || "Waiting"} label="Serial number" active={!reviewingNote && scanTarget === "serial"} />
+          <ScanCapture capture={printerPhoto} value={draft.printerCode || (reviewingNote ? "Missing" : "Waiting")} label="Printer code" active={!reviewingNote && scanTarget === "printerCode"} field={editingCodes && <div className="camera-code-field">
+            <input id="printer-code" aria-label="Printer code" value={draft.printerCode} onChange={(event) => update("printerCode", event.target.value)} placeholder="R001A1" autoCapitalize="characters" spellCheck={false} aria-invalid={Boolean(draft.printerCode) && !codeOk} />
+            <BanknoteFlag serial={draft.serial} printerCode={draft.printerCode} />
+          </div>} />
+          <ScanCapture capture={serialPhoto} value={draft.serial || "Waiting"} label="Serial number" active={!reviewingNote && scanTarget === "serial"} field={editingCodes && <div className="camera-code-field">
+            <input id="serial-number" aria-label="Serial number" value={draft.serial} onChange={(event) => update("serial", event.target.value)} placeholder="S02896734778" autoCapitalize="characters" spellCheck={false} aria-invalid={Boolean(draft.serial) && !serialOk} />
+            <BanknoteFlag serial={draft.serial} />
+          </div>} />
         </div>
       </>}
       {reviewingNote ? <>
+        {scanMessage ? <p className="camera-hint" role="alert">{scanMessage}</p> : !denominationOk && <p className="camera-hint">Choose a denomination for this banknote.</p>}
         <div className="result-actions">
           <button type="button" className="redo-scan" onClick={() => redoLiveScan("printerCode")}>{codeOk ? "Rescan printer code" : "Scan printer code"}</button>
-          <button type="button" className="redo-scan" onClick={() => redoLiveScan("serial")}>Rescan serial number</button>
-          <button type="button" className="redo-scan" onClick={() => acceptScannedNote(false)}>Finish</button>
-          <button type="button" className="continue-scan" onClick={() => acceptScannedNote(true)}>Next note</button>
+          <button type="button" className="redo-scan" onClick={() => redoLiveScan("serial")}>{serialOk ? "Rescan serial number" : "Scan serial number"}</button>
+          {!editingCodes && <button type="button" className="edit-camera-codes" onClick={() => enterCodesManually()}>Edit codes</button>}
+          <button type="button" className="redo-scan" disabled={!storageReady} onClick={() => acceptScannedNote(false)}>Finish</button>
+          <button type="button" className="continue-scan" disabled={!storageReady} onClick={() => acceptScannedNote(true)}>Next note</button>
         </div>
       </> : <>
         <div className="camera-preview" aria-busy={!previewReady}>
@@ -876,6 +899,7 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
         </div>
         {!cameraPreviewOnly && scanTarget === "serial" && codeOk && !carriedPrinterCodeRef.current && <p className="camera-flip-hint">Turn the note over and centre the serial number in the guide.</p>}
         <p className="camera-hint">{previewReady && <i />} {previewReady ? cameraHint : cameraPending ? "Allow camera access if your browser asks." : "Getting the preview ready..."}</p>
+        {!cameraPreviewOnly && <button type="button" className="edit-camera-codes" onClick={() => enterCodesManually()}>Enter codes manually</button>}
       </>}
     </div>}
 
@@ -887,24 +911,8 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
       {locationMessage && <p className="notice location-notice" role="status">{locationMessage}</p>}
       <EntryLocationFields key={account?.username || "signed-out"} signedIn={Boolean(account)} location={draft} comment={draft.comment} onChange={update} onChoose={(location) => updateDraft((current) => ({ ...current, ...location }))} />
 
-      <div className="note-card">
-        <div className="denominations" aria-label="Choose a denomination">{denominations.map((value) => <button type="button" key={value} className={draft.denomination === value ? "chosen" : ""} onClick={() => chooseDenomination(value)} disabled={isScanning} aria-label={`Choose €${value}`}>€{value}</button>)}</div>
-        {!denominationOk && <p className="scan-requirements">Choose a denomination to enable scanning.</p>}
-        {!scanLocationOk && <p className="scan-requirements">{scanLocationHint}</p>}
-        <div className={`field-row${draft.printerCode && !codeOk ? " field-invalid" : ""}`}>
-          <div className="field-heading"><label htmlFor="printer-code">Printer code <BanknoteFlag serial={draft.serial} printerCode={draft.printerCode} /> <em>{draft.printerCode ? (codeOk ? "valid format" : "check format") : "step 1"}</em></label><button type="button" className="field-scan" onClick={() => openCamera("printerCode")} disabled={!canScan}>Scan</button></div>
-          <div className="printer-entry">
-            <input id="printer-code" value={draft.printerCode} onChange={(e) => update("printerCode", e.target.value)} placeholder="R001A1" autoCapitalize="characters" aria-invalid={Boolean(draft.printerCode) && !codeOk} />
-            <label className="batch-toggle"><input type="checkbox" checked={reusePrinterCode} onChange={(event) => setReusePrinterCode(event.target.checked)} /><span>Use this printer code for multiple notes</span></label>
-          </div>
-        </div>
-        <div className={`field-row${draft.serial && !serialOk ? " field-invalid" : ""}`}>
-          <div className="field-heading"><label htmlFor="serial-number">Serial number <BanknoteFlag serial={draft.serial} /> <em>{draft.serial ? (serialOk ? "checksum passed" : "check checksum") : "step 2"}</em></label><button type="button" className="field-scan" onClick={() => openCamera("serial")} disabled={!canScan}>Scan</button></div>
-          <input id="serial-number" value={draft.serial} onChange={(e) => update("serial", e.target.value)} placeholder="S02896734778" autoCapitalize="characters" aria-invalid={Boolean(draft.serial) && !serialOk} />
-        </div>
-      </div>
-      {Object.keys(latestPhotos).length > 0 && <section className="latest-scan-photos" aria-label="Current banknote"><h3>Current banknote</h3><p>Both code crops stay together. Add the banknote to the queue to save this record.</p><BanknotePhotoCard note={{ ...draft, id: "current-banknote", createdAt: (latestPhotos.serial ?? latestPhotos.printerCode)!.capturedAt }} photos={latestPhotos} status="Review before adding to queue" /></section>}
-      <button className="save" onClick={() => addNote()} disabled={!storageReady}>Add note to queue <span>→</span></button>
+      <button className="entry-scan" type="button" onClick={() => void openCamera(reusePrinterCode && codeOk ? "serial" : "printerCode")} disabled={!canScan} aria-describedby={scanLocationOk ? undefined : "scan-location-hint"}>Scan</button>
+      {!scanLocationOk && <p id="scan-location-hint" className="scan-requirements">{scanLocationHint}</p>}
       {message && <p className="notice" role="status">{message}</p>}
       <a className="location-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
     </section>}
@@ -937,6 +945,7 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
           </select></label>
           <button type="button" className="camera-test" onClick={() => void openCamera(target, true)} disabled={cameraPending || cameraOpen}>Test camera: {labelFor(target)} (no recognition)</button>
         </fieldset>)}
+        <label className="batch-toggle"><input type="checkbox" checked={reusePrinterCode} onChange={(event) => setReusePrinterCode(event.target.checked)} /><span>Use this printer code for multiple notes</span></label>
         <small>Both scans require at least {Math.round(minimumOcrConfidence * 100)}% OCR confidence. Format and serial checksum checks still apply.</small></div>{installPlatform && <div className="setting"><span>{installPlatform === "ios" ? "Install on iPhone or iPad" : "Install on Android"}</span><small>{installPlatform === "ios" ? "In Safari: Share → Add to Home Screen" : "In Chrome: menu (⋮) → Add to Home screen → Install"}</small></div>}<div className="setting"><span>Clear local queue</span><button disabled={notes.length === 0 || isSubmitting} onClick={() => { if (!window.confirm(`Clear all ${notes.length} queued note${notes.length === 1 ? "" : "s"} from this browser? This cannot be undone.`)) return; setNotes([]); setEditingNote(null); setMessage("Local queue cleared."); }}>Clear</button></div>{message && <p className="notice" role="status">{message}</p>}</section>}
 
     <nav className="bottom-nav" aria-label="Main navigation">

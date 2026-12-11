@@ -8,6 +8,8 @@ Next version: **1.4.0**.
 
 - Keep both code captures side by side in one camera view. Start scanning the serial automatically after the printer code, keep the printer photo in its captured orientation, and change denominations with one tap.
 
+- Put a single Scan button below the location and comment. Choose a denomination, enter codes, and queue the banknote inside the scanner.
+
 ## [1.3.10] - 2026-11-26
 
 - Review both scan photos in scan order, with the recognized codes sized to match. Both result screens keep the actions at the bottom and omit OCR confidence scores.

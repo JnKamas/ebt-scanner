@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { setup, note } = require('./fixtures.cjs');
+const { setup, note, fillLocation, openManualCodes } = require('./fixtures.cjs');
 
 test('a city edit in a second tab preserves a newly queued note through reloads', async ({ page, context }) => {
   await setup(page);
@@ -7,12 +7,11 @@ test('a city edit in a second tab preserves a newly queued note through reloads'
   const second = await context.newPage();
   await setup(second);
   await second.goto('/');
-  await page.getByRole('button', { name: 'Choose €20', exact: true }).click();
-  await page.getByLabel('Country', { exact: true }).fill(note.country);
-  await page.getByLabel('City', { exact: true }).fill(note.city);
+  await fillLocation(page);
+  await openManualCodes(page);
   await page.locator('#printer-code').fill(note.printerCode);
   await page.locator('#serial-number').fill(note.serial);
-  await page.getByRole('button', { name: /Add note to queue/ }).click();
+  await page.getByRole('button', { name: 'Finish', exact: true }).click();
   await second.getByLabel('City', { exact: true }).fill('Wien');
   await second.getByRole('button', { name: /^Queue/ }).click();
   await expect(second.locator('.note-list article')).toHaveCount(1);
