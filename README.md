@@ -14,8 +14,8 @@ Contact: [support@eurocoins.cc](mailto:support@eurocoins.cc)
 ## Using it
 
 1. Enter the country, postal code, and city. Choose a denomination and scan the printer code.
-2. Turn the note over and scan the serial number.
-3. Review both codes together. Choose **Redo scan** to rescan the serial, **Next note** to queue it and keep scanning, or **Finish** to queue it and open Queue.
+2. Turn the note over when prompted. The serial scan starts automatically in the same camera view. Tap another denomination whenever you need to change it.
+3. Review the two captures side by side. Rescan either code, choose **Next note** to queue it and keep scanning, or choose **Finish** to queue it and open Queue.
    Manual entries use **Add note to queue**.
 4. Sign in through Profile when you want to submit to EBT.
 

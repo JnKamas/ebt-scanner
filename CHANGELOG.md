@@ -4,7 +4,9 @@ Older entries describe those versions, including features since changed or remov
 
 ## [Unreleased]
 
-Next version: **1.3.11**.
+Next version: **1.4.0**.
+
+- Keep both code captures side by side in one camera view. Start scanning the serial automatically after the printer code, keep the printer photo in its captured orientation, and change denominations with one tap.
 
 ## [1.3.10] - 2026-11-26
 

@@ -8,12 +8,11 @@ import { EbtAccount, Receipt, SubmissionResult, submissionStatus } from "../lib/
 import BanknoteFlag from "./banknote-flag";
 import CountryFlag from "./country-flag";
 import BanknotePhotoCard from "./banknote-photo-card";
-import CaptureCodeValue from "./capture-code-value";
 import BanknoteQueueList from "./banknote-queue-list";
 import { saveScanNoteCard, deleteScanNoteCard, ScanPhoto } from "../lib/scan-photos";
 import { cropScanPhoto } from "../lib/scan-photo-crop";
 import { locateAddress, locationPermissionMessage } from "../lib/location";
-import { findValidCode, minimumOcrConfidence, ScanMatch, ScanTarget } from "../lib/banknote-scan";
+import { findValidCode, minimumOcrConfidence, ScanTarget } from "../lib/banknote-scan";
 import type { createOcrWorker } from "../lib/ocr-client";
 import { submissionBatch } from "../lib/note-queue";
 import { blankDraft, clean, denominations, isCodeValid, isSerialValid, noteErrors, Note } from "../lib/note-validation";
@@ -22,7 +21,6 @@ import { LocalSnapshot, readLocalState, writeLocalState, writePendingSubmission 
 type Tab = "entry" | "queue" | "profile" | "settings";
 type CameraPreference = { deviceId: string };
 const defaultCameras = (): Record<ScanTarget, CameraPreference> => ({ printerCode: { deviceId: "" }, serial: { deviceId: "" } });
-type FrozenScan = ScanMatch & { target: ScanTarget; image: string; width: number; height: number };
 type PaddleEngine = Awaited<ReturnType<typeof createOcrWorker>>;
 type OcrStatus = "loading" | "ready" | "error";
 
@@ -32,26 +30,25 @@ function hasScanLocation({ country, postalCode, city }: Pick<Note, "country" | "
   return Boolean(country.trim() && postalCode.trim() && city.trim());
 }
 
-function ScanCapture({ capture, label }: { capture: FrozenScan; label: string }) {
-  const { width, height } = capture;
-  const size = { aspectRatio: `${width} / ${height}`, width: `min(920px, 100%, ${32 * width / height}dvh)` };
-  const photoLabel = capture.target === "serial" ? "Captured serial number" : "Captured printer code";
-
-  return <>
-    <div className="camera-preview result-preview" style={size}>
-      <img src={capture.image} alt={photoLabel} />
-      {capture.boxes.map((box, index) => <i key={index} className="result-box" style={{
-        left: `${(box.x0 / width) * 100}%`,
-        top: `${(box.y0 / height) * 100}%`,
-        width: `${((box.x1 - box.x0) / width) * 100}%`,
-        height: `${((box.y1 - box.y0) / height) * 100}%`,
-      }} />)}
+function ScanCapture({ capture, value, label, active }: { capture?: ScanPhoto; value: string; label: string; active: boolean }) {
+  return <section className={`camera-capture${active ? " camera-capture-active" : ""}`} aria-label={label}>
+    <span>{label}</span>
+    <strong>{active ? "Scanning…" : value}</strong>
+    <div className="camera-capture-slot">
+      {capture && !active && <div className="camera-capture-photo" style={{
+        aspectRatio: `${capture.width} / ${capture.height}`,
+        width: `min(100%, calc(var(--capture-height) * ${capture.width / capture.height}))`,
+      }}>
+        <img src={capture.image} alt={`Captured ${label.toLowerCase()}`} />
+        {capture.boxes.map((box, index) => <i key={index} className="result-box" aria-hidden="true" style={{
+          left: `${box.x0 / capture.width * 100}%`,
+          top: `${box.y0 / capture.height * 100}%`,
+          width: `${(box.x1 - box.x0) / capture.width * 100}%`,
+          height: `${(box.y1 - box.y0) / capture.height * 100}%`,
+        }} />)}
+      </div>}
     </div>
-    <div className="scan-success">
-      <span>{label}</span>
-      <strong className="has-capture-code" style={size}><CaptureCodeValue {...capture} /></strong>
-    </div>
-  </>;
+  </section>;
 }
 
 export default function EbtScanner({ version, showDemoTools = false }: { version: string; showDemoTools?: boolean }) {
@@ -102,13 +99,11 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
   const [scanTarget, setScanTarget] = useState<ScanTarget>("printerCode");
   const [cameraHint, setCameraHint] = useState("");
   const [previewReady, setPreviewReady] = useState(false);
-  const [scanResult, setScanResult] = useState<FrozenScan | null>(null);
+  const [reviewingNote, setReviewingNote] = useState(false);
   const [latestPhotos, setLatestPhotos] = useState<Partial<Record<ScanTarget, ScanPhoto>>>({});
   const [unsavedCards, setUnsavedCards] = useState<Array<{ note: Note; photos: Partial<Record<ScanTarget, ScanPhoto>>; submitted: boolean }>>([]);
   const pendingCardCropsRef = useRef<Record<string, Partial<Record<ScanTarget, ScanPhoto>>>>({});
   const photoWritesRef = useRef<Promise<void>>(Promise.resolve());
-  const [resultDisplaySeconds, setResultDisplaySeconds] = useState(5);
-  const [resultSecondsRemaining, setResultSecondsRemaining] = useState(0);
   const [reusePrinterCode, setReusePrinterCode] = useState(false);
   const [cameraPreferences, setCameraPreferences] = useState(defaultCameras);
   const [preferencesReady, setPreferencesReady] = useState(false);
@@ -136,8 +131,8 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
   const batchScanRef = useRef(false);
   const readingFrameRef = useRef(false);
   const scanTimeoutRef = useRef<number | null>(null);
-  const resultTimeoutRef = useRef<number | null>(null);
-  const resultCountdownRef = useRef<number | null>(null);
+  const reviewAfterPrinterRef = useRef(false);
+  const carriedPrinterCodeRef = useRef(false);
 
   useEffect(() => {
     const userAgent = navigator.userAgent;
@@ -153,6 +148,7 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
     try {
       const saved = readLocalState(window.localStorage);
       savedRef.current = { notes: saved.notes, draft: saved.draft };
+      carriedPrinterCodeRef.current = Boolean(saved.draft.printerCode && !saved.draft.serial);
       setNotes(saved.notes);
       setUncertainIds(saved.pendingIds);
       updateDraft(() => saved.draft);
@@ -219,8 +215,6 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
   }, [notes]);
 
   useEffect(() => {
-    const savedSeconds = Number(readPreference("ebt-web-result-display-seconds"));
-    if (Number.isFinite(savedSeconds) && savedSeconds >= 1 && savedSeconds <= 15) setResultDisplaySeconds(savedSeconds);
     setReusePrinterCode(readPreference("ebt-web-reuse-printer-code") === "true");
     try {
       const saved = JSON.parse(readPreference("ebt-web-cameras") || "null");
@@ -285,11 +279,6 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
   }
 
   useEffect(() => {
-    if (!preferencesReady) return;
-    writePreference("ebt-web-result-display-seconds", String(resultDisplaySeconds));
-  }, [resultDisplaySeconds, preferencesReady]);
-
-  useEffect(() => {
     const request = accountRequestRef.current;
     void fetch("/api/ebt/session", { cache: "no-store" })
       .then(async (response) => response.ok ? response.json() : null)
@@ -315,12 +304,19 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
   const notesPerHit = account && Number(account.totalhits) > 0 ? (Number(account.totalbills) / Number(account.totalhits)).toFixed(1) : "—";
 
   function update(field: keyof ReturnType<typeof blankDraft>, value: string) {
+    if (field === "printerCode") carriedPrinterCodeRef.current = false;
     updateDraft((current) => ({ ...current, [field]: field === "serial" || field === "printerCode" ? clean(value) : value }));
   }
 
   function chooseDenomination(value: string) {
-    // A printer code belongs to one denomination; start a new batch when it changes.
-    updateDraft((current) => ({ ...current, denomination: value, printerCode: reusePrinterCode && current.denomination !== value ? "" : current.printerCode }));
+    if (value === draftRef.current.denomination) return;
+    // A code inherited from the previous banknote cannot be reused across denominations.
+    const clearPrinter = reusePrinterCode && (!cameraOpen || carriedPrinterCodeRef.current);
+    updateDraft((current) => ({ ...current, denomination: value, printerCode: clearPrinter ? "" : current.printerCode }));
+    if (!clearPrinter) return;
+    carriedPrinterCodeRef.current = false;
+    setLatestPhotos((current) => current.serial ? { serial: current.serial } : {});
+    if (cameraActiveRef.current && targetRef.current === "serial") switchLiveTarget("printerCode");
   }
 
   function labelFor(target: ScanTarget) {
@@ -331,11 +327,22 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
     cameraRequestRef.current += 1;
     cameraActiveRef.current = false;
     if (scanTimeoutRef.current) window.clearTimeout(scanTimeoutRef.current);
-    if (resultTimeoutRef.current) window.clearTimeout(resultTimeoutRef.current);
-    if (resultCountdownRef.current) window.clearInterval(resultCountdownRef.current);
     streamRef.current?.getTracks().forEach((track) => track.stop());
     ocrRef.current?.dispose();
   }, []);
+
+  function setScanDeadline(message: string, alertOnTimeout = false) {
+    if (scanTimeoutRef.current !== null) window.clearTimeout(scanTimeoutRef.current);
+    scanTimeoutRef.current = window.setTimeout(() => {
+      stopCamera();
+      setMessage(message);
+      if (alertOnTimeout) window.alert(`Scanning timed out.\n\n${message}`);
+    }, 15000);
+  }
+
+  function startCodeDeadline(target: ScanTarget) {
+    setScanDeadline(`No valid banknote ${labelFor(target)} found in 15 seconds. Check camera permission, lighting and focus, then retry or enter the code manually.`, true);
+  }
 
   useEffect(() => {
     if (!cameraOpen || !videoRef.current || !streamRef.current) return;
@@ -344,16 +351,8 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
     let cancelled = false;
     let frameCallback: number | null = null;
     let framePoll: number | null = null;
-    const deadline = (message: string) => {
-      if (scanTimeoutRef.current) window.clearTimeout(scanTimeoutRef.current);
-      scanTimeoutRef.current = window.setTimeout(() => {
-        stopCamera();
-        setMessage(message);
-        if (!previewOnlyRef.current) window.alert(`Scanning timed out.\n\n${message}`);
-      }, 15000);
-    };
     // Bound startup failures separately so loading never consumes live scan time.
-    deadline("The camera preview could not start. Close other camera apps, check permissions, and retry or enter the code manually.");
+    setScanDeadline("The camera preview could not start. Close other camera apps, check permissions, and retry or enter the code manually.", !previewOnlyRef.current);
 
     const revealPreview = () => {
       if (cancelled || !cameraActiveRef.current || video.srcObject !== stream) return;
@@ -362,10 +361,12 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
         return;
       }
       setPreviewReady(true);
-      deadline(previewOnlyRef.current
-        ? "Camera preview finished. Your camera choice is saved; no note values were changed."
-        : `No valid banknote ${labelFor(targetRef.current)} found in 15 seconds. Check camera permission, lighting and focus, then retry or enter the code manually.`);
-      if (!previewOnlyRef.current) void readFrame();
+      if (previewOnlyRef.current) {
+        setScanDeadline("Camera preview finished. Your camera choice is saved; no note values were changed.");
+      } else {
+        startCodeDeadline(targetRef.current);
+        void readFrame();
+      }
     };
     const waitForFrame = () => {
       if (cancelled) return;
@@ -400,25 +401,16 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
     cameraActiveRef.current = false;
     if (scanTimeoutRef.current) window.clearTimeout(scanTimeoutRef.current);
     scanTimeoutRef.current = null;
-    clearResultCountdown();
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     setIsScanning(false);
     setPreviewReady(false);
-    setScanResult(null);
+    setReviewingNote(false);
   }
 
   function stopCamera() {
     releaseCamera();
     setCameraOpen(false);
-  }
-
-  function clearResultCountdown() {
-    if (resultTimeoutRef.current) window.clearTimeout(resultTimeoutRef.current);
-    resultTimeoutRef.current = null;
-    if (resultCountdownRef.current) window.clearInterval(resultCountdownRef.current);
-    resultCountdownRef.current = null;
-    setResultSecondsRemaining(0);
   }
 
   async function getOcr() {
@@ -441,10 +433,15 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
     return ocrRef.current;
   }
 
-  function continueToSerial() {
-    clearResultCountdown();
-    setScanResult(null);
-    void openCamera("serial", false, batchScanRef.current);
+  function switchLiveTarget(target: ScanTarget) {
+    if (cameraPreferences[targetRef.current].deviceId !== cameraPreferences[target].deviceId) {
+      void openCamera(target, false, batchScanRef.current);
+      return;
+    }
+    targetRef.current = target;
+    setScanTarget(target);
+    setCameraHint(`Looking for the ${labelFor(target)}…`);
+    startCodeDeadline(target);
   }
 
   function acceptScannedNote(scanNext: boolean) {
@@ -461,7 +458,8 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
   }
 
   function redoLiveScan(target: ScanTarget) {
-    void openCamera(target, false, batchScanRef.current);
+    const reviewAfterPrinter = target === "printerCode" && isSerialValid(clean(draftRef.current.serial));
+    void openCamera(target, false, batchScanRef.current, reviewAfterPrinter);
   }
 
   function queuePhotoWrite(action: () => Promise<void>) {
@@ -481,40 +479,36 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
     }
   }
 
-  function finishLiveScan(target: ScanTarget, match: ScanMatch, image: string, width: number, height: number) {
-    cameraActiveRef.current = false;
-    if (scanTimeoutRef.current) window.clearTimeout(scanTimeoutRef.current);
-    scanTimeoutRef.current = null;
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    streamRef.current = null;
-    update(target, match.value);
-    setIsScanning(false);
-    setPreviewReady(false);
-    const photo: ScanPhoto = { ...match, target, image, width, height, cropVersion: 1, id: crypto.randomUUID(), capturedAt: new Date().toISOString(), denomination: draftRef.current.denomination, printerCode: draftRef.current.printerCode };
+  function finishLiveScan(target: ScanTarget, capture: ReturnType<typeof cropScanPhoto>) {
+    update(target, capture.value);
+    const photo: ScanPhoto = {
+      ...capture, target, id: crypto.randomUUID(), capturedAt: new Date().toISOString(),
+      denomination: draftRef.current.denomination, printerCode: draftRef.current.printerCode,
+    };
     setLatestPhotos((current) => ({ ...current, [target]: photo }));
-    clearResultCountdown();
-    setScanResult({ ...match, target, image, width, height });
-    if (target === "serial") return;
-    const finishAt = Date.now() + resultDisplaySeconds * 1000;
-    setResultSecondsRemaining(resultDisplaySeconds);
-    resultCountdownRef.current = window.setInterval(() => {
-      setResultSecondsRemaining(Math.max(0, Math.ceil((finishAt - Date.now()) / 1000)));
-    }, 200);
-    resultTimeoutRef.current = window.setTimeout(continueToSerial, resultDisplaySeconds * 1000);
+    if (target === "printerCode" && !reviewAfterPrinterRef.current) {
+      switchLiveTarget("serial");
+    } else {
+      releaseCamera();
+      setReviewingNote(true);
+    }
   }
 
   async function readFrame() {
-    if (!cameraActiveRef.current || readingFrameRef.current) return;
-    if (!videoRef.current?.videoWidth) {
-      window.setTimeout(() => { if (cameraActiveRef.current) void readFrame(); }, 100);
+    if (!cameraActiveRef.current) return;
+    const request = cameraRequestRef.current;
+    const scheduleFrame = () => window.setTimeout(() => {
+      if (request === cameraRequestRef.current) void readFrame();
+    }, 50);
+    const target = targetRef.current;
+    const video = videoRef.current;
+    if (readingFrameRef.current || !video?.videoWidth || video.srcObject !== streamRef.current) {
+      scheduleFrame();
       return;
     }
     readingFrameRef.current = true;
-    const request = cameraRequestRef.current;
-    const target = targetRef.current;
     try {
       const canvas = document.createElement("canvas");
-      const video = videoRef.current;
       const sourceWidth = video.videoWidth;
       const sourceHeight = video.videoHeight;
       const videoBounds = video.getBoundingClientRect();
@@ -554,21 +548,21 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
           setCameraHint("That serial is already queued. Show the next banknote, or close the camera to review the queue.");
           return;
         }
+        // Crop the original camera pixels so the saved photo keeps its orientation.
         const crop = cropScanPhoto(canvas, canvas.width, canvas.height, match);
-        finishLiveScan(target, crop, crop.image, crop.width, crop.height);
+        finishLiveScan(target, crop);
         return;
       }
-      if (cameraActiveRef.current && request === cameraRequestRef.current) setCameraHint(`Still looking for the ${labelFor(target)}…`);
+      if (cameraActiveRef.current && request === cameraRequestRef.current && target === targetRef.current) setCameraHint(`Still looking for the ${labelFor(target)}…`);
     } catch {
       if (cameraActiveRef.current && request === cameraRequestRef.current) setCameraHint("Could not read that view. Try more light or move closer.");
     } finally {
       readingFrameRef.current = false;
-      if (cameraActiveRef.current && !previewOnlyRef.current) window.setTimeout(() => void readFrame(), 50);
+      if (cameraActiveRef.current && request === cameraRequestRef.current) scheduleFrame();
     }
   }
 
-  async function openCamera(target: ScanTarget, previewOnly = false, batchScan = false) {
-    if (cameraPending) return;
+  async function openCamera(target: ScanTarget, previewOnly = false, batchScan = false, reviewAfterPrinter = false) {
     if (!previewOnly && !denominations.includes(draftRef.current.denomination)) {
       setMessage("Choose a denomination before scanning a banknote.");
       return;
@@ -584,6 +578,7 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
     }
     targetRef.current = target;
     batchScanRef.current = batchScan;
+    reviewAfterPrinterRef.current = reviewAfterPrinter;
     setScanTarget(target);
     setCameraHint(`Looking for the ${labelFor(target)}…`);
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -620,7 +615,6 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
       setCameraHint(`${activeLabel}. ${fallback ? "Saved camera unavailable; using the default. " : ""}${previewOnly ? "Check close-up focus. Recognition is off. Camera test closes after 15 seconds; no codes or photos are saved." : `Centre the ${labelFor(target)} inside the guide.`}`);
       cameraActiveRef.current = true;
       setPreviewReady(false);
-      setScanResult(null);
       setCameraSession((current) => current + 1);
       setIsScanning(true);
       setMessage("");
@@ -679,6 +673,7 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
     const newNote: Note = { ...currentDraft, serial: clean(currentDraft.serial), printerCode: clean(currentDraft.printerCode), id: crypto.randomUUID(), createdAt: new Date().toISOString() };
     setNotes((current) => [newNote, ...current]);
     queuePhotoWrite(() => storePhotoCard(newNote, latestPhotos));
+    carriedPrinterCodeRef.current = reusePrinterCode;
     setLatestPhotos((current) => reusePrinterCode && current.printerCode?.value === clean(currentDraft.printerCode) ? { printerCode: current.printerCode } : {});
     const nextDraft = keepLocationAndComment ? { ...currentDraft, serial: "", printerCode: reusePrinterCode ? clean(currentDraft.printerCode) : "" } : { ...blankDraft(), denomination: currentDraft.denomination, country: currentDraft.country, city: currentDraft.city, postalCode: currentDraft.postalCode, printerCode: reusePrinterCode ? clean(currentDraft.printerCode) : "" };
     updateDraft(() => nextDraft);
@@ -835,8 +830,8 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
     }
   }
 
-  const reviewingNote = scanResult?.target === "serial";
   const printerPhoto = latestPhotos.printerCode?.value === draft.printerCode ? latestPhotos.printerCode : undefined;
+  const serialPhoto = latestPhotos.serial?.value === draft.serial ? latestPhotos.serial : undefined;
 
   return <main className="shell">
     {showDemoTools && <aside className="develop-demo-link"><Link href="/demo">Open visual demo</Link><small>Fake notes and hits, separate from your banknotes.</small></aside>}
@@ -851,47 +846,38 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
       {ocrStatus === "error" ? <button type="button" onClick={() => void getOcr().catch(() => undefined)}>Try again</button> : <i aria-hidden="true"><b /></i>}
     </section>}
 
-      {cameraOpen && <div className={`camera-sheet${scanResult ? " camera-result" : ""}${reviewingNote ? " camera-review" : ""}`} role="dialog" aria-label={reviewingNote ? "Review scanned banknote" : "Scan banknote with camera"}>
-        <div className="camera-toolbar">
-          <div className="camera-context">
-            <small>€{draft.denomination || "—"}{!scanResult && scanTarget === "serial" && draft.printerCode ? ` · ${draft.printerCode}` : ""}</small>
-            <span>{scanResult ? reviewingNote ? "Review banknote" : "Printer code captured" : `${!previewReady ? "Preparing" : cameraPreviewOnly ? "Camera preview for" : "Scanning"} ${labelFor(scanTarget)}`}</span>
-          </div>
-          <button onClick={stopCamera} aria-label="Close camera">×</button>
+    {cameraOpen && <div className="camera-sheet" role="dialog" aria-label={reviewingNote ? "Review scanned banknote" : "Scan banknote with camera"}>
+      <div className="camera-toolbar">
+        <span aria-live="polite">{reviewingNote ? "Review banknote" : cameraPreviewOnly ? `Camera preview for ${labelFor(scanTarget)}` : `Scanning ${labelFor(scanTarget)}`}</span>
+        <button type="button" onClick={stopCamera} aria-label="Close camera">×</button>
+      </div>
+      {!cameraPreviewOnly && <>
+        <div className="denominations camera-denominations" role="group" aria-label="Banknote denomination">
+          {denominations.map((value) => <button type="button" key={value} className={draft.denomination === value ? "chosen" : ""} aria-pressed={draft.denomination === value} onClick={() => chooseDenomination(value)} disabled={cameraPending}>€{value}</button>)}
         </div>
-        {scanResult ? <>
-          <div className="result-content">
-            {reviewingNote && <section className="review-printer-capture" aria-label="Printer code">
-              {printerPhoto ? <ScanCapture capture={printerPhoto} label="PRINTER CODE" /> : <div className="scan-success">
-                <span>PRINTER CODE</span>
-                <strong>{draft.printerCode || "Missing"}</strong>
-                {draft.printerCode && <small>Photo unavailable</small>}
-              </div>}
-            </section>}
-            <ScanCapture capture={scanResult} label={reviewingNote ? "VALID EBT SERIAL CHECKSUM" : "VALID EBT PRINTER CODE FORMAT"} />
-            {!reviewingNote && <div className="printer-result-instructions">
-              <p>Turn the note over to scan the serial number.</p>
-              <small>Serial scan starts in {resultSecondsRemaining}s.</small>
-            </div>}
-          </div>
-          <div className="result-actions">
-            <button type="button" className="redo-scan" onClick={() => redoLiveScan(scanResult.target)}>Redo scan</button>
-            {reviewingNote ? <>
-              <button type="button" className="redo-scan" onClick={() => acceptScannedNote(false)}>Finish</button>
-              <button type="button" className="continue-scan" onClick={() => acceptScannedNote(true)}>Next note</button>
-            </> : <button type="button" className="continue-scan" onClick={continueToSerial}>Scan serial number</button>}
-          </div>
-        </> : <>
-          <div className="camera-preview" aria-busy={!previewReady}>
-            <video ref={videoRef} autoPlay playsInline muted />
-            <span className="live-label"><i /> LIVE CAMERA</span>
-            {!previewReady && <div className="preview-loading" role="status"><span className="camera-spinner" aria-hidden="true" /><strong>Preparing camera...</strong><small>Your selected camera will appear when ready.</small></div>}
-            <div ref={cameraFrameRef} className="camera-frame" aria-hidden="true" />
-          </div>
-          <p className="camera-hint">{previewReady && <i />} {previewReady ? cameraHint : cameraPending ? "Allow camera access if your browser asks." : "Getting the preview ready..."}</p>
-        </>}
-        {!cameraPreviewOnly && !scanResult && scanTarget === "serial" && latestPhotos.printerCode && <details className="previous-scan-photo" open><summary>Printer code photo: {latestPhotos.printerCode.value}</summary><img src={latestPhotos.printerCode.image} alt={`Printer code crop: ${latestPhotos.printerCode.value}`} /></details>}
-      </div>}
+        <div className="camera-captures">
+          <ScanCapture capture={printerPhoto} value={draft.printerCode || (reviewingNote ? "Missing" : "Waiting")} label="Printer code" active={!reviewingNote && scanTarget === "printerCode"} />
+          <ScanCapture capture={serialPhoto} value={draft.serial || "Waiting"} label="Serial number" active={!reviewingNote && scanTarget === "serial"} />
+        </div>
+      </>}
+      {reviewingNote ? <>
+        <div className="result-actions">
+          <button type="button" className="redo-scan" onClick={() => redoLiveScan("printerCode")}>{codeOk ? "Rescan printer code" : "Scan printer code"}</button>
+          <button type="button" className="redo-scan" onClick={() => redoLiveScan("serial")}>Rescan serial number</button>
+          <button type="button" className="redo-scan" onClick={() => acceptScannedNote(false)}>Finish</button>
+          <button type="button" className="continue-scan" onClick={() => acceptScannedNote(true)}>Next note</button>
+        </div>
+      </> : <>
+        <div className="camera-preview" aria-busy={!previewReady}>
+          <video ref={videoRef} autoPlay playsInline muted />
+          <span className="live-label"><i /> LIVE CAMERA</span>
+          {!previewReady && <div className="preview-loading" role="status"><span className="camera-spinner" aria-hidden="true" /><strong>Preparing camera...</strong><small>Your selected camera will appear when ready.</small></div>}
+          <div ref={cameraFrameRef} className="camera-frame" aria-hidden="true" />
+        </div>
+        {!cameraPreviewOnly && scanTarget === "serial" && codeOk && !carriedPrinterCodeRef.current && <p className="camera-flip-hint">Turn the note over and centre the serial number in the guide.</p>}
+        <p className="camera-hint">{previewReady && <i />} {previewReady ? cameraHint : cameraPending ? "Allow camera access if your browser asks." : "Getting the preview ready..."}</p>
+      </>}
+    </div>}
 
     {unsavedCards.length > 0 && <p className="notice" role="alert">{unsavedCards.some((item) => item.submitted) ? "Some submitted records could not be removed. Retry local cleanup; do not resubmit them to EBT." : "Banknote records could not be saved. Keep this page open and free browser storage. Your queue is separate."} <button type="button" onClick={() => {
       unsavedCards.forEach(({ note, photos, submitted }) => queuePhotoWrite(() => storePhotoCard(note, photos, submitted)));
@@ -951,7 +937,7 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
           </select></label>
           <button type="button" className="camera-test" onClick={() => void openCamera(target, true)} disabled={cameraPending || cameraOpen}>Test camera: {labelFor(target)} (no recognition)</button>
         </fieldset>)}
-        <label>Show printer code result for <select value={resultDisplaySeconds} onChange={(event) => setResultDisplaySeconds(Number(event.target.value))}>{Array.from({ length: 15 }, (_, index) => index + 1).map((seconds) => <option key={seconds} value={seconds}>{seconds}</option>)}</select> seconds</label><small>The printer code stays visible for this long before scanning the serial number.</small><small>Both scans require at least {Math.round(minimumOcrConfidence * 100)}% OCR confidence. Format and serial checksum checks still apply.</small></div>{installPlatform && <div className="setting"><span>{installPlatform === "ios" ? "Install on iPhone or iPad" : "Install on Android"}</span><small>{installPlatform === "ios" ? "In Safari: Share → Add to Home Screen" : "In Chrome: menu (⋮) → Add to Home screen → Install"}</small></div>}<div className="setting"><span>Clear local queue</span><button disabled={notes.length === 0 || isSubmitting} onClick={() => { if (!window.confirm(`Clear all ${notes.length} queued note${notes.length === 1 ? "" : "s"} from this browser? This cannot be undone.`)) return; setNotes([]); setEditingNote(null); setMessage("Local queue cleared."); }}>Clear</button></div>{message && <p className="notice" role="status">{message}</p>}</section>}
+        <small>Both scans require at least {Math.round(minimumOcrConfidence * 100)}% OCR confidence. Format and serial checksum checks still apply.</small></div>{installPlatform && <div className="setting"><span>{installPlatform === "ios" ? "Install on iPhone or iPad" : "Install on Android"}</span><small>{installPlatform === "ios" ? "In Safari: Share → Add to Home Screen" : "In Chrome: menu (⋮) → Add to Home screen → Install"}</small></div>}<div className="setting"><span>Clear local queue</span><button disabled={notes.length === 0 || isSubmitting} onClick={() => { if (!window.confirm(`Clear all ${notes.length} queued note${notes.length === 1 ? "" : "s"} from this browser? This cannot be undone.`)) return; setNotes([]); setEditingNote(null); setMessage("Local queue cleared."); }}>Clear</button></div>{message && <p className="notice" role="status">{message}</p>}</section>}
 
     <nav className="bottom-nav" aria-label="Main navigation">
       {(["entry", "queue", "profile", "settings"] as const).map((item) => <button type="button" key={item} className={tab === item ? "active" : ""} aria-current={tab === item ? "page" : undefined} onClick={() => setTab(item)}>

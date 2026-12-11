@@ -30,8 +30,10 @@
 
 ## Scanner
 
-- Scan the printer code first, prompt the user to turn the note over, then scan
-  the serial. Keep manual entry and separate rescan buttons for both fields.
+- Show both codes side by side in the camera view. Scan the printer code first,
+  prompt the user to turn the note over and scan the serial automatically in the
+  same view. Keep the printer photo in its captured orientation. Keep manual
+  entry and separate rescan buttons for both fields.
 - Only an explicit Scan control opens the camera. Rows, labels and inputs are
   ordinary editable fields and must never request camera access.
 - Show a large live preview. Prepare OCR before starting the full 15-second scan

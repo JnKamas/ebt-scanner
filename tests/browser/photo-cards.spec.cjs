@@ -18,7 +18,7 @@ async function start(page, options) {
 async function printerScan(page) {
   await page.evaluate(value => { window.ocrItems = [value]; }, item('R001A1'));
   await page.locator('.field-row').first().getByRole('button', { name: 'Scan', exact: true }).click();
-  await expect(page.locator('.scan-success strong')).toHaveText('R001A1');
+  await expect(page.getByRole('img', { name: 'Captured printer code' })).toBeVisible();
 }
 async function counts(page) {
   return page.evaluate(async () => {
@@ -58,27 +58,21 @@ test('complete scans retain paired crops for review and remove the banknote afte
   await expect(page.getByRole('button', { name: 'Keep reviewing' })).toHaveCount(0);
   expect(await counts(page)).toEqual({ banknotes: 0, crops: 0 });
   await page.evaluate(() => { window.ocrItems = []; });
-  await page.getByRole('button', { name: 'Scan serial number' }).click();
-  await expect(page.locator('.previous-scan-photo img')).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Captured printer code' })).toBeVisible();
   await page.evaluate(value => { window.ocrItems = [value]; }, item(note.serial));
   const review = page.getByRole('dialog', { name: 'Review scanned banknote' });
   await expect(review.getByText(note.serial, { exact: true })).toBeVisible();
-  await expect(review.getByText('VALID EBT SERIAL CHECKSUM')).toBeVisible();
   await expect(review.getByRole('img', { name: 'Captured serial number' })).toBeVisible();
   await expect(review.getByRole('img', { name: 'Captured printer code' })).toBeVisible();
-  await expect(review.locator('.result-preview img').first()).toHaveAttribute('alt', 'Captured printer code');
+  await expect(review.locator('.camera-captures img').first()).toHaveAttribute('alt', 'Captured printer code');
   await expect(review.getByText('OCR confidence', { exact: false })).toHaveCount(0);
-  const captures = await review.evaluate(dialog => ({
-    photos: [...dialog.querySelectorAll('.result-preview img')].map(image => [
-      image.getBoundingClientRect().width,
-      image.getBoundingClientRect().height,
-    ]),
-    text: [...dialog.querySelectorAll('.capture-code-value')].map(svg => [
-      svg.getBoundingClientRect().width,
-      svg.getBoundingClientRect().height,
-    ]),
-  }));
-  expect(captures.text).toEqual(captures.photos);
+  const [printer, serial] = await review.locator('.camera-capture').evaluateAll(captures =>
+    captures.map(capture => {
+      const { x, y } = capture.getBoundingClientRect();
+      return { x, y };
+    }));
+  expect(printer.y).toBe(serial.y);
+  expect(printer.x).toBeLessThan(serial.x);
   expect(await counts(page)).toEqual({ banknotes: 0, crops: 0 });
   await review.getByRole('button', { name: 'Finish', exact: true }).click();
   await expect(page.locator('.camera-sheet')).toHaveCount(0);
@@ -261,24 +255,23 @@ test('confirmed submission removes crops and pending saves after an initial reco
 
 test('serial review waits for a choice and Next note keeps the reusable printer code', async ({ page }) => {
   await page.clock.install();
-  await start(page, { preferences: { 'ebt-web-result-display-seconds': '15' } });
+  await start(page);
   await fillLocation(page);
   await page.getByRole('checkbox', { name: 'Use this printer code for multiple notes' }).check();
   await printerScan(page);
   await page.evaluate(value => { window.ocrItems = [value]; }, item(note.serial));
-  await page.getByRole('button', { name: 'Scan serial number' }).click();
   const review = page.getByRole('dialog', { name: 'Review scanned banknote' });
   await expect(review.getByText(note.serial, { exact: true })).toBeVisible();
   await page.clock.fastForward(16000);
   await expect(review.getByText('R001A1', { exact: true })).toBeVisible();
-  expect(await page.evaluate(() => window.cameraRequests)).toBe(2);
+  expect(await page.evaluate(() => window.cameraRequests)).toBe(1);
   expect(await counts(page)).toEqual({ banknotes: 0, crops: 0 });
-  await review.getByRole('button', { name: 'Redo scan', exact: true }).click();
-  await expect.poll(() => page.evaluate(() => window.cameraRequests)).toBe(3);
+  await review.getByRole('button', { name: 'Rescan serial number', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.cameraRequests)).toBe(2);
   await expect(review.getByText(note.serial, { exact: true })).toBeVisible();
   expect(await counts(page)).toEqual({ banknotes: 0, crops: 0 });
   await review.getByRole('button', { name: 'Next note', exact: true }).click();
-  await expect.poll(() => page.evaluate(() => window.cameraRequests)).toBe(4);
+  await expect.poll(() => page.evaluate(() => window.cameraRequests)).toBe(3);
   await expect(review).toHaveCount(0);
   await expect(page.locator('.camera-hint')).toContainText('already queued');
   await page.evaluate(value => { window.ocrItems = [value]; }, item('X00000000011'));
@@ -287,7 +280,7 @@ test('serial review waits for a choice and Next note keeps the reusable printer 
   await review.getByRole('button', { name: 'Finish', exact: true }).click();
   await expect(page.locator('.note-list article')).toHaveCount(2);
   await expect(page.locator('.note-list .code-photo')).toHaveCount(4);
-  expect(await page.evaluate(() => window.cameraRequests)).toBe(4);
+  expect(await page.evaluate(() => window.cameraRequests)).toBe(3);
 });
 
 test('a serial scan with a missing printer code retains its value without queuing an invalid banknote', async ({ page }) => {

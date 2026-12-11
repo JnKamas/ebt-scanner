@@ -2,8 +2,8 @@ const { test, expect } = require('@playwright/test');
 const { setup, fillLocation } = require('./fixtures.cjs');
 const item = (text, score = 0.95) => ({ text, score, poly: [[10,10],[100,10],[100,30],[10,30]] });
 
-async function ready(page, withLocation = true) {
-  await setup(page);
+async function ready(page, withLocation = true, preferences) {
+  await setup(page, { preferences });
   await page.goto('/');
   if (withLocation) await fillLocation(page);
   await page.getByRole('button', { name: 'Choose €20', exact: true }).click();
@@ -14,7 +14,7 @@ async function attached(page) {
   await expect.poll(() => page.locator('video').evaluate(video => Boolean(video.srcObject))).toBe(true);
 }
 
-test('only explicit Scan opens the camera; valid I codes freeze the frame and continue to serial', async ({ page }) => {
+test('only explicit Scan opens the camera; both codes are captured in one session', async ({ page }) => {
   await ready(page, false);
   const scans = page.getByRole('button', { name: 'Scan', exact: true });
   await expect(scans).toHaveCount(2);
@@ -32,20 +32,33 @@ test('only explicit Scan opens the camera; valid I codes freeze the frame and co
   await page.locator('label[for="printer-code"]').click();
   await page.locator('#printer-code').click();
   expect(await page.evaluate(() => window.cameraRequests)).toBe(0);
-  await page.evaluate(value => { window.ocrItems = [value]; }, item('R00111'));
   await page.locator('.field-row').first().getByRole('button', { name: 'Scan', exact: true }).click();
-  await expect(page.locator('.scan-success strong')).toHaveText('R001I1');
-  await expect(page.locator('.result-box')).toHaveCount(1);
+  const scanner = page.getByRole('dialog', { name: 'Scan banknote with camera' });
+  await expect(scanner.locator('video')).toBeVisible();
+  await attached(page);
+  await page.evaluate(value => {
+    window.originalStream = document.querySelector('.camera-sheet video').srcObject;
+    window.ocrItems = [value];
+  }, { ...item('R00111'), poly: [[10, 10], [30, 10], [30, 100], [10, 100]] });
+  const printerPhoto = scanner.getByRole('img', { name: 'Captured printer code' });
+  await expect(printerPhoto).toBeVisible();
+  await expect(scanner.getByText('R001I1', { exact: true })).toBeVisible();
+  await expect(scanner.getByText('Scanning serial number', { exact: true })).toBeVisible();
+  expect(await printerPhoto.evaluate(image => [image.naturalWidth, image.naturalHeight, getComputedStyle(image).transform])).toEqual([24, 94, 'none']);
+  expect(await scanner.locator('video').evaluate(video => video.srcObject === window.originalStream)).toBe(true);
+  await expect(scanner.locator('.result-box')).toHaveCount(1);
+  await scanner.getByRole('button', { name: '€50', exact: true }).click();
+  await expect(scanner.getByRole('button', { name: '€50', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(printerPhoto).toBeVisible();
   await expect(page.getByText('OCR confidence', { exact: false })).toHaveCount(0);
   await expect(page.locator('#printer-code')).toHaveValue('R001I1');
-  expect(await page.evaluate(() => window.cameraStops)).toBe(1);
+  expect(await page.evaluate(() => window.cameraStops)).toBe(0);
   expect(await page.evaluate(() => ({
     rawPixels: window.lastOcrSources[0] instanceof ImageData,
     limitType: window.lastOcrParams.textDetLimitType,
     limitSideLen: window.lastOcrParams.textDetLimitSideLen,
   }))).toEqual({ rawPixels: true, limitType: 'max', limitSideLen: 1280 });
   await page.evaluate(value => { window.ocrItems = [value]; }, item('X00000000002'));
-  await page.getByRole('button', { name: 'Scan serial number' }).click();
   const review = page.getByRole('dialog', { name: 'Review scanned banknote' });
   await expect(review.getByText('R001I1', { exact: true })).toBeVisible();
   await expect(review.getByText('X00000000002', { exact: true })).toBeVisible();
@@ -53,7 +66,9 @@ test('only explicit Scan opens the camera; valid I codes freeze the frame and co
   await expect(page.locator('.camera-sheet')).toHaveCount(0);
   await expect(page.locator('.note-list article')).toHaveCount(1);
   await expect(page.locator('.note-list')).toContainText('X00000000002');
-  expect(await page.evaluate(() => window.cameraRequests)).toBe(2);
+  await expect(page.locator('.note-list article')).toContainText('€50');
+  expect(await page.evaluate(() => window.cameraRequests)).toBe(1);
+  expect(await page.evaluate(() => window.cameraStops)).toBe(1);
 });
 
 test('low-confidence text and all-digit false matches never stop a live scan', async ({ page }) => {
@@ -62,7 +77,7 @@ test('low-confidence text and all-digit false matches never stop a live scan', a
   await page.evaluate(values => { window.ocrItems = values; }, [item('R001I1', 0.89), item('111111')]);
   await page.locator('.field-row').first().getByRole('button', { name: 'Scan', exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.ocrPredictions)).toBeGreaterThan(1);
-  await expect(page.locator('.scan-success')).toHaveCount(0);
+  await expect(page.getByRole('img', { name: 'Captured printer code' })).toHaveCount(0);
   let timeoutMessage;
   page.once('dialog', async dialog => {
     timeoutMessage = dialog.message();
@@ -141,23 +156,25 @@ test('camera acquisition shows a stable loading cover before the live view', asy
   await page.getByRole('button', { name: 'Close camera' }).click();
 });
 
-test('switching to the serial camera keeps the same scanner panel behind loading', async ({ page }) => {
-  await ready(page);
-  await page.evaluate(value => {
-    window.ocrItems = [value];
+test('switching to a separately configured serial camera keeps both codes in the same panel', async ({ page }) => {
+  await ready(page, true, { 'ebt-web-cameras': JSON.stringify({ printerCode: { deviceId: '' }, serial: { deviceId: 'serial-camera' } }) });
+  await page.evaluate(() => {
     const acquire = navigator.mediaDevices.getUserMedia;
     let calls = 0;
     navigator.mediaDevices.getUserMedia = async constraints => {
       if (++calls === 2) await new Promise(resolve => { window.allowNextCamera = resolve; });
       return acquire(constraints);
     };
-  }, item('R00111'));
+  });
   await page.locator('.field-row').first().getByRole('button', { name: 'Scan', exact: true }).click();
-  await expect(page.locator('.scan-success strong')).toHaveText('R001I1');
-  await page.evaluate(() => { window.originalScanner = document.querySelector('.camera-sheet'); window.ocrItems = []; });
-  await page.getByRole('button', { name: 'Scan serial number' }).click();
+  await attached(page);
+  await page.evaluate(value => {
+    window.originalScanner = document.querySelector('.camera-sheet');
+    window.ocrItems = [value];
+  }, item('R00111'));
+  await expect.poll(() => page.evaluate(() => Boolean(window.allowNextCamera))).toBe(true);
   await expect(page.locator('.preview-loading')).toBeVisible();
-  expect(await page.evaluate(() => window.originalScanner === document.querySelector('.camera-sheet'))).toBe(true);
+  await expect(page.getByRole('img', { name: 'Captured printer code' })).toBeVisible();
   await page.evaluate(() => window.allowNextCamera());
   await expect(page.locator('.camera-preview')).toHaveAttribute('aria-busy', 'false');
   expect(await page.evaluate(() => window.originalScanner === document.querySelector('.camera-sheet'))).toBe(true);
