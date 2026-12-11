@@ -165,7 +165,7 @@ test('banknote save failures retain the paired record for one retry without bloc
     indexedDB.open = (...args) => { if (window.failBanknoteStorage && args[0] === 'ebt-scan-photos') throw new DOMException('Quota exceeded', 'QuotaExceededError'); return open(...args); };
   });
   await page.getByRole('button', { name: 'Finish', exact: true }).click();
-  await expect(page.locator('main .notice[role="alert"]')).toContainText('Banknote records could not be saved');
+  await expect(page.getByRole('alert').filter({ hasText: 'Banknote records could not be saved' })).toBeVisible();
   await page.getByRole('button', { name: /^Queue/ }).click();
   await expect(page.locator('.note-list article')).toHaveCount(1);
   await page.evaluate(() => { window.failBanknoteStorage = false; });
@@ -248,7 +248,7 @@ test('confirmed submission removes crops and pending saves after an initial reco
     indexedDB.open = (...args) => { if (window.failBanknoteStorage && args[0] === 'ebt-scan-photos') throw new DOMException('Quota exceeded', 'QuotaExceededError'); return open(...args); };
   });
   await page.getByRole('button', { name: 'Finish', exact: true }).click();
-  await expect(page.locator('main .notice[role="alert"]')).toContainText('Banknote records could not be saved');
+  await expect(page.getByRole('alert').filter({ hasText: 'Banknote records could not be saved' })).toBeVisible();
   await page.evaluate(() => { window.failBanknoteStorage = false; });
   await page.route('**/api/ebt/notes', route => route.fulfill({ json: { results: route.request().postDataJSON().notes.map(note => ({ id: note.id, result: { status: 0 } })) } }));
   await page.getByRole('button', { name: /^Queue/ }).click();

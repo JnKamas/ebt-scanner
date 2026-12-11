@@ -1,21 +1,13 @@
 const { test, expect } = require('@playwright/test');
-const { setup, note } = require('./fixtures.cjs');
-
-async function enterNote(page) {
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Choose €20', exact: true }).click();
-  await page.getByLabel('Country', { exact: true }).fill(note.country);
-  await page.getByLabel('City', { exact: true }).fill(note.city);
-  await page.locator('#printer-code').fill(note.printerCode);
-  await page.locator('#serial-number').fill(note.serial);
-}
+const { setup, note, fillLocation } = require('./fixtures.cjs');
 
 test('a comment suggestion applies when touch release is retargeted and click is missing', async ({ page }) => {
   await setup(page, { signedIn: true });
   await page.route('**/api/ebt/suggestions?kind=comments&*', route => route.fulfill({
     json: { data: [{ comment: 'Café', amount: 3 }] },
   }));
-  await enterNote(page);
+  await page.goto('/');
+  await fillLocation(page);
   const comment = page.locator('#entry-comment');
   await comment.focus();
   await page.getByRole('button', { name: /Café/ }).evaluate(button => {
@@ -32,7 +24,7 @@ test('a comment suggestion applies when touch release is retargeted and click is
   await expect(comment).toHaveValue('Café');
 });
 
-test('the latest comment reaches EBT when the note is queued before the form rerenders', async ({ page }) => {
+test('the latest comment reaches EBT when Scan opens immediately after selecting the suggestion', async ({ page }) => {
   await setup(page, { signedIn: true });
   await page.route('**/api/ebt/suggestions?kind=comments&*', route => route.fulfill({
     json: { data: [{ comment: 'Café & bakery', amount: 3 }] },
@@ -41,15 +33,19 @@ test('the latest comment reaches EBT when the note is queued before the form rer
     const [submitted] = route.request().postDataJSON().notes;
     return route.fulfill({ json: { results: [{ id: submitted.id, result: { status: 1, billId: 42 } }] } });
   });
-  await enterNote(page);
+  await page.goto('/');
+  await fillLocation(page);
   await page.locator('#entry-comment').fill('Café');
-  const add = page.getByRole('button', { name: /Add note to queue/ });
-  await expect(add).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Scan', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: /Café & bakery/ }).evaluate(suggestion => {
     suggestion.click();
-    document.querySelector('.entry-panel button.save').click();
+    document.querySelector('.entry-panel .entry-scan').click();
   });
-  await page.getByRole('button', { name: /^Queue/ }).click();
+  await page.getByRole('button', { name: 'Enter codes manually', exact: true }).click();
+  await page.getByRole('button', { name: '€20', exact: true }).click();
+  await page.locator('#printer-code').fill(note.printerCode);
+  await page.locator('#serial-number').fill(note.serial);
+  await page.getByRole('button', { name: 'Finish', exact: true }).click();
   const [submission] = await Promise.all([
     page.waitForRequest(request => request.url().endsWith('/api/ebt/notes') && request.method() === 'POST'),
     page.getByRole('button', { name: 'Submit queue (1)' }).click(),
