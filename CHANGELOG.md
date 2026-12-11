@@ -4,7 +4,7 @@ Older entries describe those versions, including features since changed or remov
 
 ## [Unreleased]
 
-Next version: **1.4.0**.
+## [1.4.0] - 2026-12-11
 
 - Keep both code captures side by side in one camera view. Start scanning the serial automatically after the printer code, straighten tilted code photos and show them in equal-size tiles, and change denominations with one tap.
 - Put a single Scan button below the location and comment. Choose a denomination, enter codes, and queue the banknote inside the scanner.

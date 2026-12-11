@@ -6,6 +6,8 @@ Automated tests cover scanning, note entry, saved drafts, sign-in and submission
 handling. They use made-up account data and simulated EBT responses. You can see the
 results in [GitHub Actions](https://github.com/JnKamas/ebt-scanner/actions).
 
+Release **1.4.0** covers the single Scan entry point, automatic transition from printer code to serial number, denomination changes inside the scanner, equal-size photo tiles, straightening tilted captures, and a stable duplicate serial warning.
+
 Release **1.3.10** covers the location fields required before scanning, code sizes matching their scan photos, direct continuation to the next note, and finishing in the queue.
 
 Release **1.3.9** adds regression coverage for comment suggestion taps after focus
