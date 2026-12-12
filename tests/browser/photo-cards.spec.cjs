@@ -74,6 +74,7 @@ test('complete scans retain paired crops for review and remove the banknote afte
     return {
       valueWidth: value.getBoundingClientRect().width,
       cardWidth: capture.getBoundingClientRect().width,
+      cardHeight: capture.getBoundingClientRect().height,
       contentWidth: parseFloat(card.width) - parseFloat(card.paddingLeft) - parseFloat(card.paddingRight)
         - parseFloat(card.borderLeftWidth) - parseFloat(card.borderRightWidth),
       width,
@@ -82,6 +83,7 @@ test('complete scans retain paired crops for review and remove the banknote afte
     };
   }));
   expect(Math.abs(sizes[0].cardWidth * 2 - sizes[1].cardWidth)).toBeLessThan(1);
+  expect(sizes[0].cardHeight).toBe(sizes[1].cardHeight);
   for (const { contentWidth, width, height, aspectRatio, valueWidth } of sizes) {
     expect(valueWidth / contentWidth).toBeGreaterThan(0.9);
     expect(valueWidth).toBeLessThanOrEqual(contentWidth);

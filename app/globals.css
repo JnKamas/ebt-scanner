@@ -216,13 +216,12 @@ button { cursor:pointer; }
 .camera-captures {
   display:grid;
   grid-template-columns:minmax(0,1fr) minmax(0,2fr);
-  align-items:start;
   gap:8px;
   width:min(920px,100%);
   margin:0 auto 10px;
   flex:none;
 }
-.camera-capture { display:grid; container-type:inline-size; gap:4px; padding:7px 8px; border:1px solid #3b5360; border-radius:10px; background:#102331; }
+.camera-capture { display:grid; container-type:inline-size; align-content:start; gap:4px; padding:7px 8px; border:1px solid #3b5360; border-radius:10px; background:#102331; }
 .camera-capture-active { border-color:var(--mint); }
 .camera-capture > span { color:#b7cbd1; font-size:11px; }
 .camera-capture > strong { color:#f2f7f8; font:700 clamp(12px,3vw,20px)/1.2 ui-monospace,SFMono-Regular,Consolas,monospace; text-align:center; }
