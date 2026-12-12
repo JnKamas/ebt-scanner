@@ -7,7 +7,7 @@ Older entries describe those versions, including features since changed or remov
 Next version: **1.4.1**.
 
 - Remove the demo banner from the scanner. The visual demo remains available at `/demo` on develop previews.
-- Size the scanner’s two code photos to match the displayed values for easier comparison.
+- Enlarge both code photos in the scanner for easier reading while keeping the recognized values at their regular text size.
 - Offer Retry and Close after a scan times out. Retry resumes the same code and keeps any code already captured.
 - Show a numbered build version in the develop scanner and visual demo.
 - Keep the bottom navigation at the bottom of the app on iPhone, including after closing the on-screen keyboard in the Home Screen app.

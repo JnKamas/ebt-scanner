@@ -35,8 +35,8 @@ function ScanCapture({ capture, value, label, active, field }: { capture?: ScanP
   const boxWidth = capture?.boxes.length
     ? Math.max(...capture.boxes.map((box) => box.x1)) - Math.min(...capture.boxes.map((box) => box.x0))
     : 0;
-  // Match the photographed code's width to the monospace value, including room for the crop padding.
-  const photoWidth = capture && boxWidth > 0 ? `${capture.value.length * capture.width / boxWidth}ch` : undefined;
+  // Enlarge the photo relative to the monospace value while accounting for crop padding.
+  const photoWidth = capture && boxWidth > 0 ? `${1.7 * capture.value.length * capture.width / boxWidth}ch` : undefined;
 
   return <section className={`camera-capture${active ? " camera-capture-active" : ""}`} aria-label={label}>
     <span>{label}</span>

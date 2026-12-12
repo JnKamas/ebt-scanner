@@ -76,7 +76,7 @@ test('complete scans retain paired crops for review and remove the banknote afte
   }));
   expect(sizes[0].frameHeight).toBe(sizes[1].frameHeight);
   for (const { valueWidth, photoCodeWidth } of sizes) {
-    expect(Math.abs(valueWidth - photoCodeWidth)).toBeLessThan(2);
+    expect(Math.abs(valueWidth * 1.7 - photoCodeWidth)).toBeLessThan(2);
   }
   await expect(review.getByText('OCR confidence', { exact: false })).toHaveCount(0);
   const [printer, serial] = await review.locator('.camera-capture').evaluateAll(captures =>
