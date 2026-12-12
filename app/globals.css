@@ -268,3 +268,28 @@ button { cursor:pointer; }
 .demo-controls > div { display:flex; gap:8px; flex-wrap:wrap; }
 .demo-controls button { min-height:40px; padding:8px 12px; border:1px solid var(--line); border-radius:7px; background:white; color:var(--ink); }
 .demo-controls button:disabled { opacity:.5; cursor:default; }
+
+/* iPhone WebKit can paint fixed elements above the viewport bottom after editing. */
+.shell-content { display:contents; }
+body:has(.shell-iphone) { padding:0; }
+.shell-iphone {
+  display:flex;
+  flex-direction:column;
+  height:100dvh;
+  min-height:0;
+  padding:0;
+}
+.shell-iphone .shell-content {
+  display:block;
+  flex:1;
+  min-height:0;
+  overflow-y:auto;
+  overscroll-behavior-y:contain;
+  padding:env(safe-area-inset-top) 20px 20px;
+}
+.shell-iphone .bottom-nav {
+  position:static;
+  transform:none;
+  width:100%;
+  flex:none;
+}

@@ -6,7 +6,7 @@ Older entries describe those versions, including features since changed or remov
 
 Next version: **1.4.1**.
 
-- Keep the bottom navigation out of the way while the on-screen keyboard is open and restore it when the keyboard closes.
+- Keep the bottom navigation at the bottom of the app on iPhone, including after closing the on-screen keyboard.
 
 ## [1.4.0] - 2026-12-11
 

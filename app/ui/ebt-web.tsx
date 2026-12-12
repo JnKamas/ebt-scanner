@@ -46,7 +46,8 @@ function ScanCapture({ capture, value, label, active, field }: { capture?: ScanP
 
 export default function EbtScanner({ version, showDemoTools = false }: { version: string; showDemoTools?: boolean }) {
   const [tab, setTab] = useState<Tab>("entry");
-  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [keyboardViewportHeight, setKeyboardViewportHeight] = useState<number | null>(null);
+  const [isIPhone, setIsIPhone] = useState(false);
   const [logoutNeedsConfirmation, setLogoutNeedsConfirmation] = useState(false);
   const [installPlatform, setInstallPlatform] = useState<"ios" | "android" | null>(null);
   const [draft, setDraft] = useState(blankDraft);
@@ -137,7 +138,8 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
     const updateKeyboardVisibility = () => {
       // The software keyboard shrinks the visual viewport, while the layout viewport stays in place.
       const layoutHeight = document.documentElement.clientHeight;
-      setKeyboardOpen(viewport.scale === 1 && layoutHeight - viewport.height > 100);
+      const keyboardOpen = viewport.scale === 1 && layoutHeight - viewport.height > 100;
+      setKeyboardViewportHeight(keyboardOpen ? viewport.height : null);
     };
 
     viewport.addEventListener("resize", updateKeyboardVisibility);
@@ -152,6 +154,7 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
   useEffect(() => {
     const userAgent = navigator.userAgent;
     if (/Windows/i.test(userAgent)) return;
+    setIsIPhone(/iPhone/i.test(userAgent));
     if (/Android/i.test(userAgent)) setInstallPlatform("android");
     else if (/iPhone|iPad|iPod/i.test(userAgent) || (/Macintosh/i.test(userAgent) && navigator.maxTouchPoints > 1)) {
       // iPadOS can identify itself as a Mac when requesting desktop websites.
@@ -861,107 +864,109 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
   const serialPhoto = latestPhotos.serial?.value === draft.serial ? latestPhotos.serial : undefined;
   const scanTitle = editingCodes ? "Enter banknote details" : reviewingNote ? "Review scanned banknote" : "Scan banknote with camera";
 
-  return <main className="shell">
-    {showDemoTools && <aside className="develop-demo-link"><Link href="/demo">Open visual demo</Link><small>Fake notes and hits, separate from your banknotes.</small></aside>}
-    <header className="topbar">
-      <div className="brand"><span className="brand-mark">€</span><span>EBT <b>Scanner</b></span></div>
-      <AppInformation version={version} />
-    </header>
+  return <main className={isIPhone ? "shell shell-iphone" : "shell"} style={isIPhone && keyboardViewportHeight !== null ? { height: keyboardViewportHeight } : undefined}>
+    <div className="shell-content">
+      {showDemoTools && <aside className="develop-demo-link"><Link href="/demo">Open visual demo</Link><small>Fake notes and hits, separate from your banknotes.</small></aside>}
+      <header className="topbar">
+        <div className="brand"><span className="brand-mark">€</span><span>EBT <b>Scanner</b></span></div>
+        <AppInformation version={version} />
+      </header>
 
-    {storageError && <p className="notice" role="alert">{storageError}</p>}
-    {ocrStatus !== "ready" && <section className={`ocr-progress ${ocrStatus === "error" ? "ocr-progress-error" : ""}`} role="status" aria-live="polite">
-      <div><strong>{ocrStatus === "error" ? "Scanner could not prepare" : "Preparing scanner"}</strong><span>{ocrStatus === "error" ? ocrError || "Check your connection, then try again." : "Loading on-device text recognition. Scanning will unlock when it is ready."}</span></div>
-      {ocrStatus === "error" ? <button type="button" onClick={() => void getOcr().catch(() => undefined)}>Try again</button> : <i aria-hidden="true"><b /></i>}
-    </section>}
+      {storageError && <p className="notice" role="alert">{storageError}</p>}
+      {ocrStatus !== "ready" && <section className={`ocr-progress ${ocrStatus === "error" ? "ocr-progress-error" : ""}`} role="status" aria-live="polite">
+        <div><strong>{ocrStatus === "error" ? "Scanner could not prepare" : "Preparing scanner"}</strong><span>{ocrStatus === "error" ? ocrError || "Check your connection, then try again." : "Loading on-device text recognition. Scanning will unlock when it is ready."}</span></div>
+        {ocrStatus === "error" ? <button type="button" onClick={() => void getOcr().catch(() => undefined)}>Try again</button> : <i aria-hidden="true"><b /></i>}
+      </section>}
 
-    {cameraOpen && <div className="camera-sheet" role="dialog" aria-label={scanTitle}>
-      <div className="camera-toolbar">
-        <span aria-live="polite">{reviewingNote ? scanTitle : cameraPreviewOnly ? `Camera preview for ${labelFor(scanTarget)}` : `Scanning ${labelFor(scanTarget)}`}</span>
-        <button type="button" onClick={stopCamera} aria-label="Close camera">×</button>
-      </div>
-      {!cameraPreviewOnly && <>
-        <div className="denominations camera-denominations" role="group" aria-label="Banknote denomination">
-          {denominations.map((value) => <button type="button" key={value} className={draft.denomination === value ? "chosen" : ""} aria-pressed={draft.denomination === value} onClick={() => chooseDenomination(value)} disabled={cameraPending}>€{value}</button>)}
+      {cameraOpen && <div className="camera-sheet" role="dialog" aria-label={scanTitle}>
+        <div className="camera-toolbar">
+          <span aria-live="polite">{reviewingNote ? scanTitle : cameraPreviewOnly ? `Camera preview for ${labelFor(scanTarget)}` : `Scanning ${labelFor(scanTarget)}`}</span>
+          <button type="button" onClick={stopCamera} aria-label="Close camera">×</button>
         </div>
-        <div className="camera-captures">
-          <ScanCapture capture={printerPhoto} value={draft.printerCode || (reviewingNote ? "Missing" : "Waiting")} label="Printer code" active={!reviewingNote && scanTarget === "printerCode"} field={editingCodes && <div className="camera-code-field">
-            <input id="printer-code" aria-label="Printer code" value={draft.printerCode} onChange={(event) => update("printerCode", event.target.value)} placeholder="R001A1" autoCapitalize="characters" spellCheck={false} aria-invalid={Boolean(draft.printerCode) && !codeOk} />
-            <BanknoteFlag serial={draft.serial} printerCode={draft.printerCode} />
-          </div>} />
-          <ScanCapture capture={serialPhoto} value={draft.serial || "Waiting"} label="Serial number" active={!reviewingNote && scanTarget === "serial"} field={editingCodes && <div className="camera-code-field">
-            <input id="serial-number" aria-label="Serial number" value={draft.serial} onChange={(event) => update("serial", event.target.value)} placeholder="S02896734778" autoCapitalize="characters" spellCheck={false} aria-invalid={Boolean(draft.serial) && !serialOk} />
-            <BanknoteFlag serial={draft.serial} />
-          </div>} />
+        {!cameraPreviewOnly && <>
+          <div className="denominations camera-denominations" role="group" aria-label="Banknote denomination">
+            {denominations.map((value) => <button type="button" key={value} className={draft.denomination === value ? "chosen" : ""} aria-pressed={draft.denomination === value} onClick={() => chooseDenomination(value)} disabled={cameraPending}>€{value}</button>)}
+          </div>
+          <div className="camera-captures">
+            <ScanCapture capture={printerPhoto} value={draft.printerCode || (reviewingNote ? "Missing" : "Waiting")} label="Printer code" active={!reviewingNote && scanTarget === "printerCode"} field={editingCodes && <div className="camera-code-field">
+              <input id="printer-code" aria-label="Printer code" value={draft.printerCode} onChange={(event) => update("printerCode", event.target.value)} placeholder="R001A1" autoCapitalize="characters" spellCheck={false} aria-invalid={Boolean(draft.printerCode) && !codeOk} />
+              <BanknoteFlag serial={draft.serial} printerCode={draft.printerCode} />
+            </div>} />
+            <ScanCapture capture={serialPhoto} value={draft.serial || "Waiting"} label="Serial number" active={!reviewingNote && scanTarget === "serial"} field={editingCodes && <div className="camera-code-field">
+              <input id="serial-number" aria-label="Serial number" value={draft.serial} onChange={(event) => update("serial", event.target.value)} placeholder="S02896734778" autoCapitalize="characters" spellCheck={false} aria-invalid={Boolean(draft.serial) && !serialOk} />
+              <BanknoteFlag serial={draft.serial} />
+            </div>} />
+          </div>
+        </>}
+        {reviewingNote ? <>
+          {scanMessage ? <p className="camera-hint" role="alert">{scanMessage}</p> : !denominationOk && <p className="camera-hint">Choose a denomination for this banknote.</p>}
+          <div className="result-actions">
+            <button type="button" className="redo-scan" onClick={() => redoLiveScan("printerCode")}>{codeOk ? "Rescan printer code" : "Scan printer code"}</button>
+            <button type="button" className="redo-scan" onClick={() => redoLiveScan("serial")}>{serialOk ? "Rescan serial number" : "Scan serial number"}</button>
+            {!editingCodes && <button type="button" className="edit-camera-codes" onClick={() => enterCodesManually()}>Edit codes</button>}
+            <button type="button" className="redo-scan" disabled={!storageReady} onClick={() => acceptScannedNote(false)}>Finish</button>
+            <button type="button" className="continue-scan" disabled={!storageReady} onClick={() => acceptScannedNote(true)}>Next note</button>
+          </div>
+        </> : <>
+          <div className="camera-preview" aria-busy={!previewReady}>
+            <video ref={videoRef} autoPlay playsInline muted />
+            <span className="live-label"><i /> LIVE CAMERA</span>
+            {!previewReady && <div className="preview-loading" role="status"><span className="camera-spinner" aria-hidden="true" /><strong>Preparing camera...</strong><small>Your selected camera will appear when ready.</small></div>}
+            <div ref={cameraFrameRef} className="camera-frame" aria-hidden="true" />
+          </div>
+          {!cameraPreviewOnly && scanTarget === "serial" && codeOk && !carriedPrinterCodeRef.current && <p className="camera-flip-hint">Turn the note over and centre the serial number in the guide.</p>}
+          <p className="camera-hint" aria-live="polite">{previewReady && <i />} {previewReady ? cameraHint : cameraPending ? "Allow camera access if your browser asks." : "Getting the preview ready..."}</p>
+          {!cameraPreviewOnly && <button type="button" className="edit-camera-codes" onClick={() => enterCodesManually()}>Enter codes manually</button>}
+        </>}
+      </div>}
+
+      {unsavedCards.length > 0 && <p className="notice" role="alert">{unsavedCards.some((item) => item.submitted) ? "Some submitted records could not be removed. Retry local cleanup; do not resubmit them to EBT." : "Banknote records could not be saved. Keep this page open and free browser storage. Your queue is separate."} <button type="button" onClick={() => {
+        unsavedCards.forEach(({ note, photos, submitted }) => queuePhotoWrite(() => storePhotoCard(note, photos, submitted)));
+      }}>{unsavedCards.some((item) => item.submitted) ? "Retry local cleanup" : "Retry saving banknotes"}</button></p>}
+      {tab === "entry" && <section className="entry-panel">
+        <div className="section-heading"><span>Where did you get it?</span><button onClick={useLocation} disabled={isLocating}>{isLocating ? "Finding location…" : "Use my location"}</button></div>
+        {locationMessage && <p className="notice location-notice" role="status">{locationMessage}</p>}
+        <EntryLocationFields key={account?.username || "signed-out"} signedIn={Boolean(account)} location={draft} comment={draft.comment} onChange={update} onChoose={(location) => updateDraft((current) => ({ ...current, ...location }))} />
+
+        <button className="entry-scan" type="button" onClick={() => void openCamera(reusePrinterCode && codeOk ? "serial" : "printerCode")} disabled={!canScan} aria-describedby={scanLocationOk ? undefined : "scan-location-hint"}>Scan</button>
+        {!scanLocationOk && <p id="scan-location-hint" className="scan-requirements">{scanLocationHint}</p>}
+        {message && <p className="notice" role="status">{message}</p>}
+        <a className="location-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
+      </section>}
+
+      {tab === "queue" && <section className="queue-panel">
+        <SubmissionReceipts key={account?.username || "signed-out"} receipts={receipts} />
+        <div className="queue-total"><div><span>{notes.length}</span><small>notes queued</small></div><div><span>€{total}</span><small>total value</small></div></div>
+        {notes.length > 0 && <p className="queue-footnote">EBT accepts up to 25 notes with the same location per submission. Notes from other locations remain queued.</p>}
+        {message && <p className="notice" role="status">{message}</p>}
+        {uncertainIds.length > 0 && !isSubmitting && <p className="notice" role="alert">Submission outcome unknown. Check your EBT entries before retrying to avoid duplicates. <button type="button" onClick={() => savePendingSubmission([])}>I checked EBT; allow retry</button></p>}
+        <div className="queue-submit">
+        {notes.length > 0 && (account ? <button className="submit" onClick={submitQueue} disabled={isSubmitting || Boolean(editingNote) || uncertainIds.length > 0}>{isSubmitting ? "Submitting to EBT…" : `Submit queue (${batch.length})`}</button> : <p className="notice">Sign in from Profile to submit this queue to EuroBillTracker.</p>)}
         </div>
-      </>}
-      {reviewingNote ? <>
-        {scanMessage ? <p className="camera-hint" role="alert">{scanMessage}</p> : !denominationOk && <p className="camera-hint">Choose a denomination for this banknote.</p>}
-        <div className="result-actions">
-          <button type="button" className="redo-scan" onClick={() => redoLiveScan("printerCode")}>{codeOk ? "Rescan printer code" : "Scan printer code"}</button>
-          <button type="button" className="redo-scan" onClick={() => redoLiveScan("serial")}>{serialOk ? "Rescan serial number" : "Scan serial number"}</button>
-          {!editingCodes && <button type="button" className="edit-camera-codes" onClick={() => enterCodesManually()}>Edit codes</button>}
-          <button type="button" className="redo-scan" disabled={!storageReady} onClick={() => acceptScannedNote(false)}>Finish</button>
-          <button type="button" className="continue-scan" disabled={!storageReady} onClick={() => acceptScannedNote(true)}>Next note</button>
-        </div>
-      </> : <>
-        <div className="camera-preview" aria-busy={!previewReady}>
-          <video ref={videoRef} autoPlay playsInline muted />
-          <span className="live-label"><i /> LIVE CAMERA</span>
-          {!previewReady && <div className="preview-loading" role="status"><span className="camera-spinner" aria-hidden="true" /><strong>Preparing camera...</strong><small>Your selected camera will appear when ready.</small></div>}
-          <div ref={cameraFrameRef} className="camera-frame" aria-hidden="true" />
-        </div>
-        {!cameraPreviewOnly && scanTarget === "serial" && codeOk && !carriedPrinterCodeRef.current && <p className="camera-flip-hint">Turn the note over and centre the serial number in the guide.</p>}
-        <p className="camera-hint" aria-live="polite">{previewReady && <i />} {previewReady ? cameraHint : cameraPending ? "Allow camera access if your browser asks." : "Getting the preview ready..."}</p>
-        {!cameraPreviewOnly && <button type="button" className="edit-camera-codes" onClick={() => enterCodesManually()}>Enter codes manually</button>}
-      </>}
-    </div>}
+        <BanknoteQueueList notes={notes} uncertainIds={uncertainIds} isSubmitting={isSubmitting} editingNote={editingNote} onEditingChange={setEditingNote} onSaveEdit={saveQueuedNote} onCancelEdit={() => setEditingNote(null)} onEdit={(note) => { setEditingNote({ ...note }); setMessage(""); }} onRemove={(id) => { removeNote(id); if (editingNote?.id === id) setEditingNote(null); }} />
+      </section>}
 
-    {unsavedCards.length > 0 && <p className="notice" role="alert">{unsavedCards.some((item) => item.submitted) ? "Some submitted records could not be removed. Retry local cleanup; do not resubmit them to EBT." : "Banknote records could not be saved. Keep this page open and free browser storage. Your queue is separate."} <button type="button" onClick={() => {
-      unsavedCards.forEach(({ note, photos, submitted }) => queuePhotoWrite(() => storePhotoCard(note, photos, submitted)));
-    }}>{unsavedCards.some((item) => item.submitted) ? "Retry local cleanup" : "Retry saving banknotes"}</button></p>}
-    {tab === "entry" && <section className="entry-panel">
-      <div className="section-heading"><span>Where did you get it?</span><button onClick={useLocation} disabled={isLocating}>{isLocating ? "Finding location…" : "Use my location"}</button></div>
-      {locationMessage && <p className="notice location-notice" role="status">{locationMessage}</p>}
-      <EntryLocationFields key={account?.username || "signed-out"} signedIn={Boolean(account)} location={draft} comment={draft.comment} onChange={update} onChoose={(location) => updateDraft((current) => ({ ...current, ...location }))} />
+      {tab === "profile" && <section className="profile-panel"><p className="eyebrow">PROFILE</p><h2>Your EuroBillTracker profile.</h2><p>Your account and tracking statistics.</p>{account && <section className="stats-card" aria-label="My EuroBillTracker statistics"><span>MY EBT STATS</span><strong className="profile-name"><CountryFlag country={account.my_country} />{account.username}</strong><div><p><b>{account.totalbills}</b><small>notes</small></p><p><b>{account.totalhits}</b><small>hits</small></p><p><b>{notesPerHit}</b><small>notes / hit</small></p></div><PersonalProfile key={account.username} onTotals={updateTotals} /></section>}{account ? <div className="account-card"><span>Signed in to EuroBillTracker</span><strong className="profile-name"><CountryFlag country={account.my_country} />{account.username}</strong><small>{account.totalbills} notes · {account.totalhits} hits</small><button onClick={() => void logout()} disabled={isLoggingOut}>{isLoggingOut ? "Signing out..." : "Sign out"}</button>{logoutNeedsConfirmation && <button type="button" onClick={() => void logout(true)} disabled={isLoggingOut}>Sign out on this device only</button>}</div> : <form className="login-form" onSubmit={login}><label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" required /></label><label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></label><label className="remember-me"><input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} aria-describedby="remember-me-help" /><span>Remember me for up to 30 days</span></label><small id="remember-me-help">Checking this stores a sign-in cookie on this device for up to 30 days. EBT may ask you to sign in sooner.</small><button type="submit" disabled={isLoggingIn}>{isLoggingIn ? "Signing in…" : "Sign in to EuroBillTracker"}</button><aside className="privacy-summary" aria-label="Sign-in privacy"><p>Sign-in sends your EBT email and password through the app server on Vercel to EBT over HTTPS. The app does not save your password. An EBT session cookie keeps you signed in.</p><Link href="/about" target="_blank" rel="noopener noreferrer">Who maintains this app, password handling &amp; source status</Link></aside></form>}{message && <p className="notice" role="status">{message}</p>}</section>}
 
-      <button className="entry-scan" type="button" onClick={() => void openCamera(reusePrinterCode && codeOk ? "serial" : "printerCode")} disabled={!canScan} aria-describedby={scanLocationOk ? undefined : "scan-location-hint"}>Scan</button>
-      {!scanLocationOk && <p id="scan-location-hint" className="scan-requirements">{scanLocationHint}</p>}
-      {message && <p className="notice" role="status">{message}</p>}
-      <a className="location-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
-    </section>}
+      {tab === "settings" && <section className="settings-panel"><p className="eyebrow">SETTINGS</p><h2>Settings</h2><p>Settings are saved in this browser on this device and are not tied to your EuroBillTracker profile.</p><div className="scan-settings">
+          <h3>Scanning cameras</h3><small>Camera tests check the view and focus only. For text recognition, use the Scan controls in Entry.</small>
+          <small>First click Scan for cameras and allow camera access. Then select a camera separately for each code. Changing a selection never opens the camera.</small>
+          <button type="button" className="camera-test" onClick={() => void discoverCameras()} disabled={cameraPending || cameraOpen}>{cameraPending ? "Opening camera…" : "Scan for cameras"}</button>
+          {cameraListMessage && <small role="status">{cameraListMessage}</small>}
+          {(["printerCode", "serial"] as const).map((target) => <fieldset className="camera-setting" key={target}>
+            <legend>{target === "printerCode" ? "Printer code" : "Serial number"}</legend>
+            <label className="camera-choice">Camera<select value={cameraPreferences[target].deviceId} onChange={(event) => updateCameraPreference(target, { deviceId: event.target.value })}>
+              <option value="">Automatic rear camera</option>
+              {cameraPreferences[target].deviceId && !cameras.some((camera) => camera.deviceId === cameraPreferences[target].deviceId) && <option value={cameraPreferences[target].deviceId}>Saved camera (scan to check availability)</option>}
+              {cameras.map((camera, index) => <option key={camera.deviceId} value={camera.deviceId}>{camera.label || `Camera ${index + 1}`}</option>)}
+            </select></label>
+            <button type="button" className="camera-test" onClick={() => void openCamera(target, true)} disabled={cameraPending || cameraOpen}>Test camera: {labelFor(target)} (no recognition)</button>
+          </fieldset>)}
+          <label className="batch-toggle"><input type="checkbox" checked={reusePrinterCode} onChange={(event) => setReusePrinterCode(event.target.checked)} /><span>Use this printer code for multiple notes</span></label>
+          <small>Both scans require at least {Math.round(minimumOcrConfidence * 100)}% OCR confidence. Format and serial checksum checks still apply.</small></div>{installPlatform && <div className="setting"><span>{installPlatform === "ios" ? "Install on iPhone or iPad" : "Install on Android"}</span><small>{installPlatform === "ios" ? "In Safari: Share → Add to Home Screen" : "In Chrome: menu (⋮) → Add to Home screen → Install"}</small></div>}<div className="setting"><span>Clear local queue</span><button disabled={notes.length === 0 || isSubmitting} onClick={() => { if (!window.confirm(`Clear all ${notes.length} queued note${notes.length === 1 ? "" : "s"} from this browser? This cannot be undone.`)) return; setNotes([]); setEditingNote(null); setMessage("Local queue cleared."); }}>Clear</button></div>{message && <p className="notice" role="status">{message}</p>}</section>}
+    </div>
 
-    {tab === "queue" && <section className="queue-panel">
-      <SubmissionReceipts key={account?.username || "signed-out"} receipts={receipts} />
-      <div className="queue-total"><div><span>{notes.length}</span><small>notes queued</small></div><div><span>€{total}</span><small>total value</small></div></div>
-      {notes.length > 0 && <p className="queue-footnote">EBT accepts up to 25 notes with the same location per submission. Notes from other locations remain queued.</p>}
-      {message && <p className="notice" role="status">{message}</p>}
-      {uncertainIds.length > 0 && !isSubmitting && <p className="notice" role="alert">Submission outcome unknown. Check your EBT entries before retrying to avoid duplicates. <button type="button" onClick={() => savePendingSubmission([])}>I checked EBT; allow retry</button></p>}
-      <div className="queue-submit">
-      {notes.length > 0 && (account ? <button className="submit" onClick={submitQueue} disabled={isSubmitting || Boolean(editingNote) || uncertainIds.length > 0}>{isSubmitting ? "Submitting to EBT…" : `Submit queue (${batch.length})`}</button> : <p className="notice">Sign in from Profile to submit this queue to EuroBillTracker.</p>)}
-      </div>
-      <BanknoteQueueList notes={notes} uncertainIds={uncertainIds} isSubmitting={isSubmitting} editingNote={editingNote} onEditingChange={setEditingNote} onSaveEdit={saveQueuedNote} onCancelEdit={() => setEditingNote(null)} onEdit={(note) => { setEditingNote({ ...note }); setMessage(""); }} onRemove={(id) => { removeNote(id); if (editingNote?.id === id) setEditingNote(null); }} />
-    </section>}
-
-    {tab === "profile" && <section className="profile-panel"><p className="eyebrow">PROFILE</p><h2>Your EuroBillTracker profile.</h2><p>Your account and tracking statistics.</p>{account && <section className="stats-card" aria-label="My EuroBillTracker statistics"><span>MY EBT STATS</span><strong className="profile-name"><CountryFlag country={account.my_country} />{account.username}</strong><div><p><b>{account.totalbills}</b><small>notes</small></p><p><b>{account.totalhits}</b><small>hits</small></p><p><b>{notesPerHit}</b><small>notes / hit</small></p></div><PersonalProfile key={account.username} onTotals={updateTotals} /></section>}{account ? <div className="account-card"><span>Signed in to EuroBillTracker</span><strong className="profile-name"><CountryFlag country={account.my_country} />{account.username}</strong><small>{account.totalbills} notes · {account.totalhits} hits</small><button onClick={() => void logout()} disabled={isLoggingOut}>{isLoggingOut ? "Signing out..." : "Sign out"}</button>{logoutNeedsConfirmation && <button type="button" onClick={() => void logout(true)} disabled={isLoggingOut}>Sign out on this device only</button>}</div> : <form className="login-form" onSubmit={login}><label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" required /></label><label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></label><label className="remember-me"><input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} aria-describedby="remember-me-help" /><span>Remember me for up to 30 days</span></label><small id="remember-me-help">Checking this stores a sign-in cookie on this device for up to 30 days. EBT may ask you to sign in sooner.</small><button type="submit" disabled={isLoggingIn}>{isLoggingIn ? "Signing in…" : "Sign in to EuroBillTracker"}</button><aside className="privacy-summary" aria-label="Sign-in privacy"><p>Sign-in sends your EBT email and password through the app server on Vercel to EBT over HTTPS. The app does not save your password. An EBT session cookie keeps you signed in.</p><Link href="/about" target="_blank" rel="noopener noreferrer">Who maintains this app, password handling &amp; source status</Link></aside></form>}{message && <p className="notice" role="status">{message}</p>}</section>}
-
-    {tab === "settings" && <section className="settings-panel"><p className="eyebrow">SETTINGS</p><h2>Settings</h2><p>Settings are saved in this browser on this device and are not tied to your EuroBillTracker profile.</p><div className="scan-settings">
-        <h3>Scanning cameras</h3><small>Camera tests check the view and focus only. For text recognition, use the Scan controls in Entry.</small>
-        <small>First click Scan for cameras and allow camera access. Then select a camera separately for each code. Changing a selection never opens the camera.</small>
-        <button type="button" className="camera-test" onClick={() => void discoverCameras()} disabled={cameraPending || cameraOpen}>{cameraPending ? "Opening camera…" : "Scan for cameras"}</button>
-        {cameraListMessage && <small role="status">{cameraListMessage}</small>}
-        {(["printerCode", "serial"] as const).map((target) => <fieldset className="camera-setting" key={target}>
-          <legend>{target === "printerCode" ? "Printer code" : "Serial number"}</legend>
-          <label className="camera-choice">Camera<select value={cameraPreferences[target].deviceId} onChange={(event) => updateCameraPreference(target, { deviceId: event.target.value })}>
-            <option value="">Automatic rear camera</option>
-            {cameraPreferences[target].deviceId && !cameras.some((camera) => camera.deviceId === cameraPreferences[target].deviceId) && <option value={cameraPreferences[target].deviceId}>Saved camera (scan to check availability)</option>}
-            {cameras.map((camera, index) => <option key={camera.deviceId} value={camera.deviceId}>{camera.label || `Camera ${index + 1}`}</option>)}
-          </select></label>
-          <button type="button" className="camera-test" onClick={() => void openCamera(target, true)} disabled={cameraPending || cameraOpen}>Test camera: {labelFor(target)} (no recognition)</button>
-        </fieldset>)}
-        <label className="batch-toggle"><input type="checkbox" checked={reusePrinterCode} onChange={(event) => setReusePrinterCode(event.target.checked)} /><span>Use this printer code for multiple notes</span></label>
-        <small>Both scans require at least {Math.round(minimumOcrConfidence * 100)}% OCR confidence. Format and serial checksum checks still apply.</small></div>{installPlatform && <div className="setting"><span>{installPlatform === "ios" ? "Install on iPhone or iPad" : "Install on Android"}</span><small>{installPlatform === "ios" ? "In Safari: Share → Add to Home Screen" : "In Chrome: menu (⋮) → Add to Home screen → Install"}</small></div>}<div className="setting"><span>Clear local queue</span><button disabled={notes.length === 0 || isSubmitting} onClick={() => { if (!window.confirm(`Clear all ${notes.length} queued note${notes.length === 1 ? "" : "s"} from this browser? This cannot be undone.`)) return; setNotes([]); setEditingNote(null); setMessage("Local queue cleared."); }}>Clear</button></div>{message && <p className="notice" role="status">{message}</p>}</section>}
-
-    <nav className="bottom-nav" aria-label="Main navigation" hidden={keyboardOpen}>
+    <nav className="bottom-nav" aria-label="Main navigation" hidden={keyboardViewportHeight !== null}>
       {(["entry", "queue", "profile", "settings"] as const).map((item) => <button type="button" key={item} className={tab === item ? "active" : ""} aria-current={tab === item ? "page" : undefined} onClick={() => setTab(item)}>
         <span aria-hidden="true">{item === "profile" ? <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="12" cy="8" r="3.5" /><path d="M5 21v-2a7 7 0 0 1 14 0v2" /></svg> : { entry: "+", queue: "\u2261", settings: "\u2699" }[item]}</span>
         {{ entry: "Entry", queue: "Queue", profile: "Profile", settings: "Settings" }[item]}{item === "queue" && notes.length > 0 && <b>{notes.length}</b>}

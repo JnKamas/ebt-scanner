@@ -1,4 +1,4 @@
-const { test, expect } = require('@playwright/test');
+const { test, expect, devices } = require('@playwright/test');
 const { setup, fillLocation } = require('./fixtures.cjs');
 const item = (text, score = 0.95) => ({ text, score, poly: [[10,10],[100,10],[100,30],[10,30]] });
 
@@ -77,29 +77,40 @@ test('only explicit Scan opens the camera; both codes are captured in one sessio
   expect(await page.evaluate(() => window.cameraStops)).toBe(1);
 });
 
-test('bottom navigation returns when the software keyboard closes while editing a comment', async ({ page }) => {
-  await ready(page, false);
-  const comment = page.getByLabel('Comment');
-  const navigation = page.getByRole('navigation', { name: 'Main navigation', includeHidden: true });
-  await expect(navigation).toBeVisible();
-  await comment.fill('Kaufland Danubia');
-  await expect(navigation).toBeVisible();
+test.describe('iPhone layout', () => {
+  const { defaultBrowserType, ...iphone } = devices['iPhone 13'];
+  test.use(iphone);
 
-  await page.evaluate(() => {
-    const viewport = window.visualViewport;
-    Object.defineProperty(viewport, 'height', { configurable: true, value: document.documentElement.clientHeight - 300 });
-    viewport.dispatchEvent(new Event('resize'));
-  });
-  await expect(navigation).toBeHidden();
+  test('bottom navigation returns when the software keyboard closes while editing a comment', async ({ page }) => {
+    await ready(page, false);
+    const comment = page.getByLabel('Comment');
+    const navigation = page.getByRole('navigation', { name: 'Main navigation', includeHidden: true });
+    await expect(navigation).toBeVisible();
+    await expect(navigation).toHaveCSS('position', 'static');
+    const distanceFromBottom = () => navigation.evaluate(nav =>
+      Math.abs(window.visualViewport.height - nav.getBoundingClientRect().bottom)
+    );
+    await expect.poll(distanceFromBottom).toBeLessThan(1);
+    await comment.fill('Kaufland Danubia');
+    await expect(navigation).toBeVisible();
 
-  await page.evaluate(() => {
-    const viewport = window.visualViewport;
-    delete viewport.height;
-    viewport.dispatchEvent(new Event('resize'));
+    await page.evaluate(() => {
+      const viewport = window.visualViewport;
+      Object.defineProperty(viewport, 'height', { configurable: true, value: document.documentElement.clientHeight - 300 });
+      viewport.dispatchEvent(new Event('resize'));
+    });
+    await expect(navigation).toBeHidden();
+
+    await page.evaluate(() => {
+      const viewport = window.visualViewport;
+      delete viewport.height;
+      viewport.dispatchEvent(new Event('resize'));
+    });
+    await expect(comment).toBeFocused();
+    await expect(comment).toHaveValue('Kaufland Danubia');
+    await expect(navigation).toBeVisible();
+    await expect.poll(distanceFromBottom).toBeLessThan(1);
   });
-  await expect(comment).toBeFocused();
-  await expect(comment).toHaveValue('Kaufland Danubia');
-  await expect(navigation).toBeVisible();
 });
 
 test('low-confidence text and all-digit false matches never stop a live scan', async ({ page }) => {
