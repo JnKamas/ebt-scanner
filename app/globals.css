@@ -293,3 +293,11 @@ body:has(.shell-iphone) { padding:0; }
   width:100%;
   flex:none;
 }
+
+@media (display-mode:standalone) {
+  /* WebKit can exclude the safe area from dvh in Home Screen apps. */
+  .shell-iphone { height:100vh; }
+  html:has(.shell-iphone),
+  body:has(.shell-iphone),
+  .shell-iphone .bottom-nav { background:#fff; }
+}
