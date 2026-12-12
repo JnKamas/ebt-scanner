@@ -295,7 +295,8 @@ test('preview warmup does not consume any of the 15-second live scan window', as
   await page.clock.fastForward(14999);
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.clock.fastForward(1);
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Scan banknote with camera' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Scanning timed out' })).toBeVisible();
 });
 
 test('browsers without video-frame callbacks still reveal a usable preview', async ({ page }) => {

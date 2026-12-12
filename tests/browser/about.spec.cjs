@@ -17,7 +17,7 @@ test('version and privacy remain in the header on every tab and Settings explain
     if (tab === 'Entry') await page.screenshot({ path: 'test-results/entry-header-mobile.png', fullPage: true });
   }
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
-  await expect(page.locator('.settings-panel')).toContainText('Settings are saved in this browser on this device and are not tied to your EuroBillTracker profile.');
+  await expect(page.locator('.settings-panel')).toContainText('These preferences are saved in this browser.');
   await expect(page.locator('.settings-panel .privacy-summary')).toHaveCount(0);
   await expect(page.getByText('Your queue and location stay in this browser.', { exact: false })).toHaveCount(0);
   const popupReady = context.waitForEvent('page');

@@ -18,7 +18,7 @@ for (const [platform, userAgent, expected] of [
         expect(manifest.short_name).toBe('EBT Scanner');
       }
       await page.getByRole('button', { name: 'Settings' }).click();
-      const guidance = page.locator('.setting').filter({ hasText: /Install on/ });
+      const guidance = page.getByRole('region', { name: /^Install on/ });
       if (expected) await expect(guidance).toContainText(expected);
       else await expect(guidance).toHaveCount(0);
     });
