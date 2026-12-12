@@ -65,10 +65,20 @@ test('only explicit Scan opens the camera; both codes are captured in one sessio
     limitSideLen: window.lastOcrParams.textDetLimitSideLen,
   }))).toEqual({ rawPixels: true, limitType: 'max', limitSideLen: 1280 });
   await page.evaluate(value => { window.ocrItems = [value]; }, item('X00000000002'));
-  const review = page.getByRole('dialog', { name: 'Review scanned banknote' });
-  await expect(review.getByText('R001I1', { exact: true })).toBeVisible();
-  await expect(review.getByText('X00000000002', { exact: true })).toBeVisible();
-  await review.getByRole('button', { name: 'Finish', exact: true }).click();
+  await expect(scanner.getByText('Banknote queued. Scan the next banknote.')).toBeVisible();
+  await expect(scanner.getByText('Scanning printer code', { exact: true })).toBeVisible();
+  await expect(scanner.getByText('R001I1', { exact: true })).toBeVisible();
+  await expect(scanner.getByText('X00000000002', { exact: true })).toBeVisible();
+  await expect(printerPhoto).toBeVisible();
+  await expect(scanner.getByRole('img', { name: 'Captured serial number' })).toBeVisible();
+  expect(await scanner.locator('video').evaluate(video => video.srcObject === window.originalStream)).toBe(true);
+  await page.evaluate(value => { window.ocrItems = [value]; }, item('R002A1'));
+  await expect(scanner.getByText('Scanning serial number', { exact: true })).toBeVisible();
+  await expect(scanner.getByText('R002A1', { exact: true })).toBeVisible();
+  await expect(scanner.getByText('X00000000002', { exact: true })).toHaveCount(0);
+  await expect(scanner.getByRole('img', { name: 'Captured serial number' })).toHaveCount(0);
+  await scanner.getByRole('button', { name: 'Close camera' }).click();
+  await page.getByRole('button', { name: /^Queue/ }).click();
   await expect(page.locator('.camera-sheet')).toHaveCount(0);
   await expect(page.locator('.note-list article')).toHaveCount(1);
   await expect(page.locator('.note-list')).toContainText('X00000000002');

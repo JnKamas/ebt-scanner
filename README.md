@@ -15,8 +15,8 @@ Contact: [support@eurocoins.cc](mailto:support@eurocoins.cc)
 
 1. Enter the country, postal code, and city, then tap **Scan**. Choose a denomination in the camera view and scan the printer code.
 2. Turn the note over when prompted. The serial scan starts automatically in the same camera view. Tap another denomination whenever you need to change it.
-3. Review the two captures side by side. Rescan either code, choose **Next note** to queue it and keep scanning, or choose **Finish** to queue it and open Queue.
-   Choose **Enter codes manually** or **Edit codes** in the scanner to type either code.
+3. When both codes and the denomination are valid, the banknote goes to Queue and the scanner starts the next one. Both captures stay visible until the next printer code is read. Close the camera to stop scanning.
+   Choose **Enter codes manually** or **Edit codes** to type either code. Complete any missing details before queuing the banknote.
 4. Sign in through Profile when you want to submit to EBT.
 
 Each scan runs for up to 15 seconds and stops when it finds a valid code.

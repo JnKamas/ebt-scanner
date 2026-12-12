@@ -6,6 +6,7 @@ Older entries describe those versions, including features since changed or remov
 
 Next version: **1.4.1**.
 
+- Queue complete scans and start the next banknote automatically. Keep the last codes and photos visible until the next printer code is found.
 - Remove the demo banner from the scanner. The visual demo remains available at `/demo` on develop previews.
 - Give the printer-code photo one third of the scanner row and the serial-number photo two thirds. Keep the two cards the same height while each crop retains its natural aspect ratio and the recognized code scales to the column width.
 - Offer Retry and Close after a scan times out. Retry resumes the same code and keeps any code already captured.

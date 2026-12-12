@@ -22,7 +22,9 @@ type CameraPreference = { deviceId: string };
 const defaultCameras = (): Record<ScanTarget, CameraPreference> => ({ printerCode: { deviceId: "" }, serial: { deviceId: "" } });
 type PaddleEngine = Awaited<ReturnType<typeof createOcrWorker>>;
 type OcrStatus = "loading" | "ready" | "error";
-type ScanTimeout = { message: string; target: ScanTarget; batchScan: boolean; reviewAfterPrinter: boolean };
+type CapturePhotos = Partial<Record<ScanTarget, ScanPhoto>>;
+type PreviousScan = Pick<Note, "printerCode" | "serial"> & { photos: CapturePhotos };
+type ScanTimeout = { message: string; target: ScanTarget; reviewAfterPrinter: boolean };
 
 const scanLocationHint = "Enter the country, postal code, and city before scanning.";
 const queuedSerialHint = "This serial number is already queued. Scan a different banknote.";
@@ -31,15 +33,16 @@ function hasScanLocation({ country, postalCode, city }: Pick<Note, "country" | "
   return Boolean(country.trim() && postalCode.trim() && city.trim());
 }
 
-function ScanCapture({ capture, value, label, active, field, emptyLabel = "Waiting" }: { capture?: ScanPhoto; value: string; label: string; active: boolean; field?: ReactNode; emptyLabel?: string }) {
+function ScanCapture({ capture, value, label, active, field, emptyLabel = "Waiting", showPrevious = false }: { capture?: ScanPhoto; value: string; label: string; active: boolean; field?: ReactNode; emptyLabel?: string; showPrevious?: boolean }) {
+  const scanning = active && !showPrevious;
   // A standard monospace glyph takes about 0.6em. Leave a small margin for font differences.
-  const fontSize = !active && (value.length === 6 || value.length === 12)
+  const fontSize = !scanning && (value.length === 6 || value.length === 12)
     ? `calc(100cqi / ${value.length * 0.625})`
     : undefined;
   return <section className={`camera-capture${active ? " camera-capture-active" : ""}`} aria-label={label}>
     <span>{label}</span>
-    {field || <strong style={{ fontSize }}>{active ? "Scanning…" : value || emptyLabel}</strong>}
-    {capture && !active && <svg className="camera-capture-photo" role="img" aria-label={`Captured ${label.toLowerCase()}`}
+    {field || <strong style={{ fontSize }}>{scanning ? "Scanning…" : value || emptyLabel}</strong>}
+    {capture && !scanning && <svg className="camera-capture-photo" role="img" aria-label={`Captured ${label.toLowerCase()}`}
       width={capture.width} height={capture.height} viewBox={`0 0 ${capture.width} ${capture.height}`}>
       <image href={capture.image} width={capture.width} height={capture.height} />
       {capture.boxes.map((box, index) => <rect key={index} className="result-box" vectorEffect="non-scaling-stroke"
@@ -102,7 +105,9 @@ export default function EbtScanner({ version }: { version: string }) {
   const [editingCodes, setEditingCodes] = useState(false);
   const [scanMessage, setScanMessage] = useState("");
   const [scanTimeout, setScanTimeout] = useState<ScanTimeout | null>(null);
-  const [latestPhotos, setLatestPhotos] = useState<Partial<Record<ScanTarget, ScanPhoto>>>({});
+  const [latestPhotos, setLatestPhotos] = useState<CapturePhotos>({});
+  const latestPhotosRef = useRef<CapturePhotos>({});
+  const [previousScan, setPreviousScan] = useState<PreviousScan | null>(null);
   const [unsavedCards, setUnsavedCards] = useState<Array<{ note: Note; photos: Partial<Record<ScanTarget, ScanPhoto>>; submitted: boolean }>>([]);
   const pendingCardCropsRef = useRef<Record<string, Partial<Record<ScanTarget, ScanPhoto>>>>({});
   const photoWritesRef = useRef<Promise<void>>(Promise.resolve());
@@ -130,7 +135,6 @@ export default function EbtScanner({ version }: { version: string }) {
   const ocrLoadingRef = useRef<Promise<PaddleEngine> | null>(null);
   const cameraActiveRef = useRef(false);
   const targetRef = useRef<ScanTarget>("printerCode");
-  const batchScanRef = useRef(false);
   const readingFrameRef = useRef(false);
   const scanTimeoutRef = useRef<number | null>(null);
   const reviewAfterPrinterRef = useRef(false);
@@ -331,6 +335,11 @@ export default function EbtScanner({ version }: { version: string }) {
     updateDraft((current) => ({ ...current, [field]: field === "serial" || field === "printerCode" ? clean(value) : value }));
   }
 
+  function updateLatestPhotos(photos: CapturePhotos) {
+    latestPhotosRef.current = photos;
+    setLatestPhotos(photos);
+  }
+
   function chooseDenomination(value: string) {
     if (value === draftRef.current.denomination) return;
     setScanMessage("");
@@ -339,7 +348,9 @@ export default function EbtScanner({ version }: { version: string }) {
     updateDraft((current) => ({ ...current, denomination: value, printerCode: clearPrinter ? "" : current.printerCode }));
     if (!clearPrinter) return;
     carriedPrinterCodeRef.current = false;
-    setLatestPhotos((current) => current.serial ? { serial: current.serial } : {});
+    const { serial } = latestPhotosRef.current;
+    updateLatestPhotos(serial ? { serial } : {});
+    setPreviousScan(null);
     if (cameraActiveRef.current && targetRef.current === "serial") switchLiveTarget("printerCode");
   }
 
@@ -361,7 +372,7 @@ export default function EbtScanner({ version }: { version: string }) {
       stopCamera();
       setMessage(message);
       if (retryTarget) setScanTimeout({
-        message, target: retryTarget, batchScan: batchScanRef.current, reviewAfterPrinter: reviewAfterPrinterRef.current,
+        message, target: retryTarget, reviewAfterPrinter: reviewAfterPrinterRef.current,
       });
     }, 15000);
   }
@@ -441,8 +452,14 @@ export default function EbtScanner({ version }: { version: string }) {
     setScanMessage("");
   }
 
+  function closeScanner() {
+    stopCamera();
+    setPreviousScan(null);
+  }
+
   function enterCodesManually(message = "") {
     releaseCamera();
+    setPreviousScan(null);
     setCameraOpen(true);
     setCameraPreviewOnly(false);
     setEditingCodes(true);
@@ -472,7 +489,7 @@ export default function EbtScanner({ version }: { version: string }) {
 
   function switchLiveTarget(target: ScanTarget) {
     if (cameraPreferences[targetRef.current].deviceId !== cameraPreferences[target].deviceId) {
-      void openCamera(target, false, batchScanRef.current);
+      void openCamera(target);
       return;
     }
     targetRef.current = target;
@@ -481,20 +498,26 @@ export default function EbtScanner({ version }: { version: string }) {
     startCodeDeadline(target);
   }
 
+  function startNextNote() {
+    const target = reusePrinterCode ? "serial" : "printerCode";
+    if (cameraActiveRef.current) switchLiveTarget(target);
+    else void openCamera(target);
+  }
+
   function acceptScannedNote(scanNext: boolean) {
-    if (!addNote()) return;
+    if (!addNote(scanNext)) return;
     if (scanNext) {
-      void openCamera(reusePrinterCode ? "serial" : "printerCode", false, true);
+      startNextNote();
       return;
     }
-    stopCamera();
+    closeScanner();
     setTab("queue");
     setMessages((current) => ({ ...current, queue: "Banknote added to the queue. Review or edit it here before submitting." }));
   }
 
   function redoLiveScan(target: ScanTarget) {
     const reviewAfterPrinter = target === "printerCode" && isSerialValid(clean(draftRef.current.serial));
-    void openCamera(target, false, batchScanRef.current, reviewAfterPrinter);
+    void openCamera(target, false, reviewAfterPrinter);
   }
 
   function queuePhotoWrite(action: () => Promise<void>) {
@@ -515,18 +538,27 @@ export default function EbtScanner({ version }: { version: string }) {
   }
 
   function finishLiveScan(target: ScanTarget, capture: ReturnType<typeof cropScanPhoto>) {
+    setPreviousScan(null);
     update(target, capture.value);
     const photo: ScanPhoto = {
       ...capture, target, id: crypto.randomUUID(), capturedAt: new Date().toISOString(),
       denomination: draftRef.current.denomination, printerCode: draftRef.current.printerCode,
     };
-    setLatestPhotos((current) => ({ ...current, [target]: photo }));
+    updateLatestPhotos({ ...latestPhotosRef.current, [target]: photo });
     if (target === "printerCode" && !reviewAfterPrinterRef.current) {
       switchLiveTarget("serial");
-    } else {
-      releaseCamera();
-      setReviewingNote(true);
+      return;
     }
+    if (target === "serial") {
+      if (!storageReady || storageBlockedRef.current) {
+        setScanMessage("Browser storage is unavailable. The scan is still in your draft.");
+      } else if (addNote(true)) {
+        startNextNote();
+        return;
+      }
+    }
+    releaseCamera();
+    setReviewingNote(true);
   }
 
   async function readFrame() {
@@ -578,7 +610,7 @@ export default function EbtScanner({ version }: { version: string }) {
       const [result] = await ocr.predict(pixels, { textDetLimitSideLen: 1280, textDetLimitType: "max", textRecScoreThresh: 0 });
       const match = findValidCode(result?.items ?? [], target);
       if (match && cameraActiveRef.current && request === cameraRequestRef.current && target === targetRef.current) {
-        if (target === "serial" && batchScanRef.current && notesRef.current.some((note) => note.serial === match.value)) {
+        if (target === "serial" && notesRef.current.some((note) => note.serial === match.value)) {
           setCameraHint(queuedSerialHint);
           return;
         }
@@ -596,7 +628,7 @@ export default function EbtScanner({ version }: { version: string }) {
     }
   }
 
-  async function openCamera(target: ScanTarget, previewOnly = false, batchScan = false, reviewAfterPrinter = false) {
+  async function openCamera(target: ScanTarget, previewOnly = false, reviewAfterPrinter = false) {
     if (!previewOnly && !hasScanLocation(draftRef.current)) {
       stopCamera();
       setMessage(scanLocationHint);
@@ -607,7 +639,6 @@ export default function EbtScanner({ version }: { version: string }) {
       return;
     }
     targetRef.current = target;
-    batchScanRef.current = batchScan;
     reviewAfterPrinterRef.current = reviewAfterPrinter;
     setScanTarget(target);
     setCameraHint(`Looking for the ${labelFor(target)}…`);
@@ -701,7 +732,7 @@ export default function EbtScanner({ version }: { version: string }) {
     );
   }
 
-  function addNote() {
+  function addNote(keepVisible: boolean) {
     const currentDraft = draftRef.current;
     const errors = noteErrors(currentDraft);
     if (errors.length) {
@@ -709,10 +740,16 @@ export default function EbtScanner({ version }: { version: string }) {
       return false;
     }
     const newNote: Note = { ...currentDraft, serial: clean(currentDraft.serial), printerCode: clean(currentDraft.printerCode), id: crypto.randomUUID(), createdAt: new Date().toISOString() };
-    setNotes((current) => [newNote, ...current]);
-    queuePhotoWrite(() => storePhotoCard(newNote, latestPhotos));
+    const photos = latestPhotosRef.current;
+    const queued = [newNote, ...notesRef.current];
+    notesRef.current = queued;
+    setNotes(queued);
+    queuePhotoWrite(() => storePhotoCard(newNote, photos));
+    if (keepVisible) {
+      setPreviousScan({ printerCode: newNote.printerCode, serial: newNote.serial, photos });
+    }
     carriedPrinterCodeRef.current = reusePrinterCode;
-    setLatestPhotos((current) => reusePrinterCode && current.printerCode?.value === clean(currentDraft.printerCode) ? { printerCode: current.printerCode } : {});
+    updateLatestPhotos(reusePrinterCode && photos.printerCode?.value === newNote.printerCode ? { printerCode: photos.printerCode } : {});
     const nextDraft = { ...currentDraft, serial: "", printerCode: reusePrinterCode ? clean(currentDraft.printerCode) : "" };
     updateDraft(() => nextDraft);
     return true;
@@ -867,8 +904,10 @@ export default function EbtScanner({ version }: { version: string }) {
     }
   }
 
-  const printerPhoto = latestPhotos.printerCode?.value === draft.printerCode ? latestPhotos.printerCode : undefined;
-  const serialPhoto = latestPhotos.serial?.value === draft.serial ? latestPhotos.serial : undefined;
+  const shownCodes = previousScan ?? draft;
+  const shownPhotos = previousScan?.photos ?? latestPhotos;
+  const printerPhoto = shownPhotos.printerCode?.value === shownCodes.printerCode ? shownPhotos.printerCode : undefined;
+  const serialPhoto = shownPhotos.serial?.value === shownCodes.serial ? shownPhotos.serial : undefined;
   const scanTitle = editingCodes ? "Enter banknote details" : reviewingNote ? "Review scanned banknote" : "Scan banknote with camera";
 
   return <main className={isIPhone ? "shell shell-iphone" : "shell"} style={isIPhone && keyboardViewportHeight !== null ? { height: keyboardViewportHeight } : undefined}>
@@ -887,18 +926,18 @@ export default function EbtScanner({ version }: { version: string }) {
       {cameraOpen && <div className="camera-sheet" role="dialog" aria-label={scanTitle}>
         <div className="camera-toolbar">
           <span aria-live="polite">{reviewingNote ? scanTitle : cameraPreviewOnly ? `Camera preview for ${labelFor(scanTarget)}` : `Scanning ${labelFor(scanTarget)}`}</span>
-          <button type="button" onClick={stopCamera} aria-label="Close camera">×</button>
+          <button type="button" onClick={closeScanner} aria-label="Close camera">×</button>
         </div>
         {!cameraPreviewOnly && <>
           <div className="denominations camera-denominations" role="group" aria-label="Banknote denomination">
             {denominations.map((value) => <button type="button" key={value} className={draft.denomination === value ? "chosen" : ""} aria-pressed={draft.denomination === value} onClick={() => chooseDenomination(value)} disabled={cameraPending}>€{value}</button>)}
           </div>
           <div className="camera-captures">
-            <ScanCapture capture={printerPhoto} value={draft.printerCode} emptyLabel={reviewingNote ? "Missing" : "Waiting"} label="Printer code" active={!reviewingNote && scanTarget === "printerCode"} field={editingCodes && <div className="camera-code-field">
+            <ScanCapture capture={printerPhoto} value={shownCodes.printerCode} showPrevious={Boolean(previousScan)} emptyLabel={reviewingNote ? "Missing" : "Waiting"} label="Printer code" active={!reviewingNote && scanTarget === "printerCode"} field={editingCodes && <div className="camera-code-field">
               <input id="printer-code" aria-label="Printer code" value={draft.printerCode} onChange={(event) => update("printerCode", event.target.value)} placeholder="R001A1" autoCapitalize="characters" spellCheck={false} aria-invalid={Boolean(draft.printerCode) && !codeOk} />
               <BanknoteFlag serial={draft.serial} printerCode={draft.printerCode} />
             </div>} />
-            <ScanCapture capture={serialPhoto} value={draft.serial} label="Serial number" active={!reviewingNote && scanTarget === "serial"} field={editingCodes && <div className="camera-code-field">
+            <ScanCapture capture={serialPhoto} value={shownCodes.serial} showPrevious={Boolean(previousScan)} label="Serial number" active={!reviewingNote && scanTarget === "serial"} field={editingCodes && <div className="camera-code-field">
               <input id="serial-number" aria-label="Serial number" value={draft.serial} onChange={(event) => update("serial", event.target.value)} placeholder="S02896734778" autoCapitalize="characters" spellCheck={false} aria-invalid={Boolean(draft.serial) && !serialOk} />
               <BanknoteFlag serial={draft.serial} />
             </div>} />
@@ -920,6 +959,7 @@ export default function EbtScanner({ version }: { version: string }) {
             {!previewReady && <div className="preview-loading" role="status"><span className="camera-spinner" aria-hidden="true" /><strong>Preparing camera...</strong><small>Your selected camera will appear when ready.</small></div>}
             <div ref={cameraFrameRef} className="camera-frame" aria-hidden="true" />
           </div>
+          {!cameraPreviewOnly && previousScan && <p className="camera-hint" role="status">Banknote queued. Scan the next banknote.</p>}
           {!cameraPreviewOnly && scanTarget === "serial" && codeOk && !carriedPrinterCodeRef.current && <p className="camera-flip-hint">Turn the note over and centre the serial number in the guide.</p>}
           <p className="camera-hint" aria-live="polite">{previewReady && <i />} {previewReady ? cameraHint : cameraPending ? "Allow camera access if your browser asks." : "Getting the preview ready..."}</p>
           {!cameraPreviewOnly && <button type="button" className="edit-camera-codes" onClick={() => enterCodesManually()}>Enter codes manually</button>}
@@ -928,13 +968,13 @@ export default function EbtScanner({ version }: { version: string }) {
 
       {scanTimeout && <dialog className="scan-timeout" aria-labelledby="scan-timeout-title" aria-describedby="scan-timeout-message"
         ref={(dialog) => { if (dialog && !dialog.open) dialog.showModal(); }}
-        onClose={() => setScanTimeout(null)}>
+        onClose={() => { setScanTimeout(null); setPreviousScan(null); }}>
         <h2 id="scan-timeout-title">Scanning timed out</h2>
         <p id="scan-timeout-message">{scanTimeout.message}</p>
         <form method="dialog" className="scan-timeout-actions">
           <button type="button" className="continue-scan" onClick={() => {
             setScanTimeout(null);
-            void openCamera(scanTimeout.target, false, scanTimeout.batchScan, scanTimeout.reviewAfterPrinter);
+            void openCamera(scanTimeout.target, false, scanTimeout.reviewAfterPrinter);
           }}>Retry</button>
           <button type="submit" className="redo-scan">Close</button>
         </form>
