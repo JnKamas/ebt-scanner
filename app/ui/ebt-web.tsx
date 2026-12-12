@@ -51,7 +51,7 @@ function ScanCapture({ capture, value, label, active, field }: { capture?: ScanP
   </section>;
 }
 
-export default function EbtScanner({ version, showDemoTools = false }: { version: string; showDemoTools?: boolean }) {
+export default function EbtScanner({ version }: { version: string }) {
   const [tab, setTab] = useState<Tab>("entry");
   const [keyboardViewportHeight, setKeyboardViewportHeight] = useState<number | null>(null);
   const [isIPhone, setIsIPhone] = useState(false);
@@ -876,7 +876,6 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
 
   return <main className={isIPhone ? "shell shell-iphone" : "shell"} style={isIPhone && keyboardViewportHeight !== null ? { height: keyboardViewportHeight } : undefined}>
     <div className="shell-content">
-      {showDemoTools && <aside className="develop-demo-link"><Link href="/demo">Open visual demo</Link><small>Fake notes and hits, separate from your banknotes.</small></aside>}
       <header className="topbar">
         <div className="brand"><span className="brand-mark">€</span><span>EBT <b>Scanner</b></span></div>
         <AppInformation version={version} />

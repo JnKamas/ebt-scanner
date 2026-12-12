@@ -4,5 +4,5 @@ import { getDevelopPreviewVersion } from "./lib/develop-preview";
 
 export default function Home() {
   const previewVersion = getDevelopPreviewVersion();
-  return <EbtScanner version={previewVersion ?? packageInfo.version} showDemoTools={Boolean(previewVersion)} />;
+  return <EbtScanner version={previewVersion ?? packageInfo.version} />;
 }

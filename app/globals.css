@@ -261,8 +261,6 @@ button { cursor:pointer; }
   text-decoration:underline;
 }
 .result-actions > .edit-camera-codes { grid-column:1 / -1; }
-.develop-demo-link { display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; padding:10px 14px; border-bottom:1px solid var(--line); background:#e6f7f2; font-size:13px; }
-.develop-demo-link small { color:var(--muted); }
 .demo-controls { margin:12px 0; padding:14px; border:1px solid var(--line); border-radius:10px; background:#e6f7f2; }
 .demo-controls h1 { margin:0 0 8px; font-size:20px; }
 .demo-controls p { font-size:13px; line-height:1.5; }
