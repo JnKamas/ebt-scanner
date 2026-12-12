@@ -120,18 +120,23 @@ test('low-confidence text and all-digit false matches never stop a live scan', a
   await page.getByRole('button', { name: 'Scan', exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.ocrPredictions)).toBeGreaterThan(1);
   await expect(page.getByRole('img', { name: 'Captured printer code' })).toHaveCount(0);
-  let timeoutMessage;
-  page.once('dialog', async dialog => {
-    timeoutMessage = dialog.message();
-    await dialog.dismiss();
-  });
   await page.clock.fastForward(15000);
-  expect(timeoutMessage).toContain('Scanning timed out.');
-  expect(timeoutMessage).toContain('retry or enter the code manually');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByRole('status').filter({ hasText: '15 seconds' })).toBeVisible();
-  await page.getByRole('button', { name: 'Settings' }).click();
-  await expect(page.getByText(/No valid banknote/)).toHaveCount(0);
+  const timeout = page.getByRole('dialog', { name: 'Scanning timed out' });
+  await expect(timeout).toContainText('printer code');
+  expect(await page.evaluate(() => window.cameraStops)).toBe(1);
+
+  await page.evaluate(value => { window.ocrItems = [value]; }, item('R001I1'));
+  await timeout.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByText('Scanning serial number', { exact: true })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Captured printer code' })).toBeVisible();
+  await page.clock.fastForward(15000);
+  await expect(timeout).toContainText('serial number');
+
+  await timeout.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByText('Scanning serial number', { exact: true })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Captured printer code' })).toBeVisible();
+  await page.evaluate(value => { window.ocrItems = [value]; }, item('X00000000002'));
+  await expect(page.getByRole('dialog', { name: 'Review scanned banknote' })).toBeVisible();
 });
 
 test('missing frames still close the camera after 15 seconds', async ({ page }) => {
@@ -145,7 +150,11 @@ test('missing frames still close the camera after 15 seconds', async ({ page }) 
   await page.clock.fastForward(14999);
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.clock.fastForward(1);
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const timeout = page.getByRole('dialog', { name: 'Scanning timed out' });
+  await expect(timeout).toContainText('The camera preview could not start');
+  await expect(page.locator('.camera-sheet')).toHaveCount(0);
+  await timeout.getByRole('button', { name: 'Close' }).click();
+  await expect(timeout).toHaveCount(0);
   expect(await page.evaluate(() => window.cameraStops)).toBe(1);
 });
 
@@ -158,7 +167,11 @@ test('failed video playback still closes the camera after 15 seconds', async ({ 
   await expect(page.getByRole('dialog')).toBeVisible();
   await attached(page);
   await page.clock.fastForward(15000);
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const timeout = page.getByRole('dialog', { name: 'Scanning timed out' });
+  await expect(timeout).toContainText('The camera preview could not start');
+  await expect(page.locator('.camera-sheet')).toHaveCount(0);
+  await timeout.getByRole('button', { name: 'Close' }).click();
+  await expect(timeout).toHaveCount(0);
 });
 
 test('failed frame pixel read still closes the camera after 15 seconds', async ({ page }) => {
@@ -170,7 +183,11 @@ test('failed frame pixel read still closes the camera after 15 seconds', async (
   await expect(page.getByRole('dialog')).toBeVisible();
   await expect(page.locator('.camera-preview')).toHaveAttribute('aria-busy', 'false');
   await page.clock.fastForward(15000);
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const timeout = page.getByRole('dialog', { name: 'Scanning timed out' });
+  await expect(timeout).toContainText('No valid banknote printer code');
+  await expect(page.locator('.camera-sheet')).toHaveCount(0);
+  await timeout.getByRole('button', { name: 'Close' }).click();
+  await expect(timeout).toHaveCount(0);
 });
 
 test('camera acquisition shows a stable loading cover before the live view', async ({ page }) => {

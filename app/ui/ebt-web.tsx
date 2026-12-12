@@ -22,6 +22,7 @@ type CameraPreference = { deviceId: string };
 const defaultCameras = (): Record<ScanTarget, CameraPreference> => ({ printerCode: { deviceId: "" }, serial: { deviceId: "" } });
 type PaddleEngine = Awaited<ReturnType<typeof createOcrWorker>>;
 type OcrStatus = "loading" | "ready" | "error";
+type ScanTimeout = { message: string; target: ScanTarget; batchScan: boolean; reviewAfterPrinter: boolean };
 
 const scanLocationHint = "Enter the country, postal code, and city before scanning.";
 const queuedSerialHint = "This serial number is already queued. Scan a different banknote.";
@@ -97,6 +98,7 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
   const [reviewingNote, setReviewingNote] = useState(false);
   const [editingCodes, setEditingCodes] = useState(false);
   const [scanMessage, setScanMessage] = useState("");
+  const [scanTimeout, setScanTimeout] = useState<ScanTimeout | null>(null);
   const [latestPhotos, setLatestPhotos] = useState<Partial<Record<ScanTarget, ScanPhoto>>>({});
   const [unsavedCards, setUnsavedCards] = useState<Array<{ note: Note; photos: Partial<Record<ScanTarget, ScanPhoto>>; submitted: boolean }>>([]);
   const pendingCardCropsRef = useRef<Record<string, Partial<Record<ScanTarget, ScanPhoto>>>>({});
@@ -350,17 +352,19 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
     ocrRef.current?.dispose();
   }, []);
 
-  function setScanDeadline(message: string, alertOnTimeout = false) {
+  function setScanDeadline(message: string, retryTarget?: ScanTarget) {
     if (scanTimeoutRef.current !== null) window.clearTimeout(scanTimeoutRef.current);
     scanTimeoutRef.current = window.setTimeout(() => {
       stopCamera();
       setMessage(message);
-      if (alertOnTimeout) window.alert(`Scanning timed out.\n\n${message}`);
+      if (retryTarget) setScanTimeout({
+        message, target: retryTarget, batchScan: batchScanRef.current, reviewAfterPrinter: reviewAfterPrinterRef.current,
+      });
     }, 15000);
   }
 
   function startCodeDeadline(target: ScanTarget) {
-    setScanDeadline(`No valid banknote ${labelFor(target)} found in 15 seconds. Check camera permission, lighting and focus, then retry or enter the code manually.`, true);
+    setScanDeadline(`No valid banknote ${labelFor(target)} found in 15 seconds. Check lighting and focus before trying again.`, target);
   }
 
   useEffect(() => {
@@ -371,7 +375,7 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
     let frameCallback: number | null = null;
     let framePoll: number | null = null;
     // Bound startup failures separately so loading never consumes live scan time.
-    setScanDeadline("The camera preview could not start. Close other camera apps, check permissions, and retry or enter the code manually.", !previewOnlyRef.current);
+    setScanDeadline("The camera preview could not start. Close other camera apps and check permissions before trying again.", previewOnlyRef.current ? undefined : targetRef.current);
 
     const revealPreview = () => {
       if (cancelled || !cameraActiveRef.current || video.srcObject !== stream) return;
@@ -919,6 +923,20 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
           {!cameraPreviewOnly && <button type="button" className="edit-camera-codes" onClick={() => enterCodesManually()}>Enter codes manually</button>}
         </>}
       </div>}
+
+      {scanTimeout && <dialog className="scan-timeout" aria-labelledby="scan-timeout-title" aria-describedby="scan-timeout-message"
+        ref={(dialog) => { if (dialog && !dialog.open) dialog.showModal(); }}
+        onClose={() => setScanTimeout(null)}>
+        <h2 id="scan-timeout-title">Scanning timed out</h2>
+        <p id="scan-timeout-message">{scanTimeout.message}</p>
+        <form method="dialog" className="scan-timeout-actions">
+          <button type="button" className="continue-scan" onClick={() => {
+            setScanTimeout(null);
+            void openCamera(scanTimeout.target, false, scanTimeout.batchScan, scanTimeout.reviewAfterPrinter);
+          }}>Retry</button>
+          <button type="submit" className="redo-scan">Close</button>
+        </form>
+      </dialog>}
 
       {unsavedCards.length > 0 && <p className="notice" role="alert">{unsavedCards.some((item) => item.submitted) ? "Some submitted records could not be removed. Retry local cleanup; do not resubmit them to EBT." : "Banknote records could not be saved. Keep this page open and free browser storage. Your queue is separate."} <button type="button" onClick={() => {
         unsavedCards.forEach(({ note, photos, submitted }) => queuePhotoWrite(() => storePhotoCard(note, photos, submitted)));

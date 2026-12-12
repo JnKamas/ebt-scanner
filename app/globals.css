@@ -301,3 +301,17 @@ body:has(.shell-iphone) { padding:0; }
   body:has(.shell-iphone),
   .shell-iphone .bottom-nav { background:#fff; }
 }
+
+.scan-timeout {
+  width:min(400px, calc(100% - 32px));
+  padding:20px;
+  border:1px solid #3b5360;
+  border-radius:17px;
+  background:#102331;
+  color:#f2f7f8;
+}
+.scan-timeout::backdrop { background:#020b1299; }
+.scan-timeout h2 { margin:0 0 8px; font-size:20px; }
+.scan-timeout p { margin:0 0 16px; line-height:1.45; }
+.scan-timeout-actions { display:grid; grid-template-columns:repeat(2, 1fr); gap:8px; }
+.scan-timeout-actions button:focus-visible { outline:2px solid white; outline-offset:2px; }
