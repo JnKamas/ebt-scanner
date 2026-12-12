@@ -6,6 +6,8 @@ Older entries describe those versions, including features since changed or remov
 
 Next version: **1.4.1**.
 
+- Show a numbered build version in the develop scanner and visual demo.
+
 - Keep the bottom navigation at the bottom of the app on iPhone, including after closing the on-screen keyboard.
 
 ## [1.4.0] - 2026-12-11

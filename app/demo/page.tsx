@@ -1,8 +1,9 @@
 import { notFound } from "next/navigation";
-import { isDevelopPreview } from "../lib/develop-preview";
+import { getDevelopPreviewVersion } from "../lib/develop-preview";
 
 export default async function DemoPage() {
-  if (!isDevelopPreview()) notFound();
+  const version = getDevelopPreviewVersion();
+  if (!version) notFound();
   const { default: DevelopDemo } = await import("../ui/develop-demo");
-  return <DevelopDemo />;
+  return <DevelopDemo version={version} />;
 }

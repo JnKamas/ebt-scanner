@@ -32,7 +32,7 @@ function examplePhoto(note: Note, target: ScanTarget): ScanPhoto {
     confidences: [0.96], capturedAt: note.createdAt, denomination: note.denomination, printerCode: note.printerCode, cropVersion: 1 };
 }
 
-export default function DevelopDemo() {
+export default function DevelopDemo({ version }: { version: string }) {
   const [records, setRecords] = useState<DemoRecord[]>([]);
   const [editing, setEditing] = useState<Note | null>(null);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
@@ -65,7 +65,13 @@ export default function DevelopDemo() {
   }
 
   return <main className="shell">
-    <header className="topbar"><div className="brand">EBT Scanner · Visual demo</div><Link href="/">Back to scanner</Link></header>
+    <header className="topbar">
+      <div className="brand">EBT Scanner · Visual demo</div>
+      <div className="app-information">
+        <span className="app-version">v{version}</span>
+        <Link href="/">Back to scanner</Link>
+      </div>
+    </header>
     <section className="demo-controls" aria-label="Visual demo controls">
       <h1>Try the banknote list</h1><p>Made-up notes and hits. Nothing is sent to EBT or stored in your banknote history. Reload or Reset to clear the demo.</p>
       <div><button onClick={() => add(1)}>Add fake banknote</button><button onClick={() => add(5)}>Add 5 fake banknotes</button><button onClick={() => submit(true)} disabled={!queued.length || Boolean(editing)}>Simulate hit</button><button onClick={() => submit(false, true)} disabled={!queued.length || Boolean(editing)}>Simulate rejection</button><button onClick={() => { setRecords([]); setReceipts([]); setSubmitted(0); setEditing(null); setMessage(""); }}>Reset demo</button></div>

@@ -19,6 +19,9 @@
   as well as CHANGELOG.md; preserve released versions and tags.
 - Reuse the prepared Unreleased version for changes before the next release;
   do not bump it again for each development commit.
+- Increment the three-digit revision in `app/lib/develop-preview.ts` whenever
+  publishing an updated `develop` preview. Reset it to `001` when preparing the
+  next package version.
 - Track every change in GitHub commits and a short `CHANGELOG.md` entry, including
   docs and maintenance. Keep package and lockfile versions equal. Use patch bumps
   for fixes, minor bumps for features and major bumps for breaking changes.
