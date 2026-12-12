@@ -46,6 +46,7 @@ function ScanCapture({ capture, value, label, active, field }: { capture?: ScanP
 
 export default function EbtScanner({ version, showDemoTools = false }: { version: string; showDemoTools?: boolean }) {
   const [tab, setTab] = useState<Tab>("entry");
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [logoutNeedsConfirmation, setLogoutNeedsConfirmation] = useState(false);
   const [installPlatform, setInstallPlatform] = useState<"ios" | "android" | null>(null);
   const [draft, setDraft] = useState(blankDraft);
@@ -128,6 +129,25 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
   const scanTimeoutRef = useRef<number | null>(null);
   const reviewAfterPrinterRef = useRef(false);
   const carriedPrinterCodeRef = useRef(false);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+
+    const updateKeyboardVisibility = () => {
+      // The software keyboard shrinks the visual viewport, while the layout viewport stays in place.
+      const layoutHeight = document.documentElement.clientHeight;
+      setKeyboardOpen(viewport.scale === 1 && layoutHeight - viewport.height > 100);
+    };
+
+    viewport.addEventListener("resize", updateKeyboardVisibility);
+    window.addEventListener("resize", updateKeyboardVisibility);
+    updateKeyboardVisibility();
+    return () => {
+      viewport.removeEventListener("resize", updateKeyboardVisibility);
+      window.removeEventListener("resize", updateKeyboardVisibility);
+    };
+  }, []);
 
   useEffect(() => {
     const userAgent = navigator.userAgent;
@@ -941,7 +961,7 @@ export default function EbtScanner({ version, showDemoTools = false }: { version
         <label className="batch-toggle"><input type="checkbox" checked={reusePrinterCode} onChange={(event) => setReusePrinterCode(event.target.checked)} /><span>Use this printer code for multiple notes</span></label>
         <small>Both scans require at least {Math.round(minimumOcrConfidence * 100)}% OCR confidence. Format and serial checksum checks still apply.</small></div>{installPlatform && <div className="setting"><span>{installPlatform === "ios" ? "Install on iPhone or iPad" : "Install on Android"}</span><small>{installPlatform === "ios" ? "In Safari: Share → Add to Home Screen" : "In Chrome: menu (⋮) → Add to Home screen → Install"}</small></div>}<div className="setting"><span>Clear local queue</span><button disabled={notes.length === 0 || isSubmitting} onClick={() => { if (!window.confirm(`Clear all ${notes.length} queued note${notes.length === 1 ? "" : "s"} from this browser? This cannot be undone.`)) return; setNotes([]); setEditingNote(null); setMessage("Local queue cleared."); }}>Clear</button></div>{message && <p className="notice" role="status">{message}</p>}</section>}
 
-    <nav className="bottom-nav" aria-label="Main navigation">
+    <nav className="bottom-nav" aria-label="Main navigation" hidden={keyboardOpen}>
       {(["entry", "queue", "profile", "settings"] as const).map((item) => <button type="button" key={item} className={tab === item ? "active" : ""} aria-current={tab === item ? "page" : undefined} onClick={() => setTab(item)}>
         <span aria-hidden="true">{item === "profile" ? <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="12" cy="8" r="3.5" /><path d="M5 21v-2a7 7 0 0 1 14 0v2" /></svg> : { entry: "+", queue: "\u2261", settings: "\u2699" }[item]}</span>
         {{ entry: "Entry", queue: "Queue", profile: "Profile", settings: "Settings" }[item]}{item === "queue" && notes.length > 0 && <b>{notes.length}</b>}

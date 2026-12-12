@@ -6,6 +6,8 @@ Older entries describe those versions, including features since changed or remov
 
 Next version: **1.4.1**.
 
+- Keep the bottom navigation out of the way while the on-screen keyboard is open and restore it when the keyboard closes.
+
 ## [1.4.0] - 2026-12-11
 
 - Keep both code captures side by side in one camera view. Start scanning the serial automatically after the printer code, straighten tilted code photos and show them in equal-size tiles, and change denominations with one tap.

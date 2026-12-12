@@ -77,6 +77,31 @@ test('only explicit Scan opens the camera; both codes are captured in one sessio
   expect(await page.evaluate(() => window.cameraStops)).toBe(1);
 });
 
+test('bottom navigation returns when the software keyboard closes while editing a comment', async ({ page }) => {
+  await ready(page, false);
+  const comment = page.getByLabel('Comment');
+  const navigation = page.getByRole('navigation', { name: 'Main navigation', includeHidden: true });
+  await expect(navigation).toBeVisible();
+  await comment.fill('Kaufland Danubia');
+  await expect(navigation).toBeVisible();
+
+  await page.evaluate(() => {
+    const viewport = window.visualViewport;
+    Object.defineProperty(viewport, 'height', { configurable: true, value: document.documentElement.clientHeight - 300 });
+    viewport.dispatchEvent(new Event('resize'));
+  });
+  await expect(navigation).toBeHidden();
+
+  await page.evaluate(() => {
+    const viewport = window.visualViewport;
+    delete viewport.height;
+    viewport.dispatchEvent(new Event('resize'));
+  });
+  await expect(comment).toBeFocused();
+  await expect(comment).toHaveValue('Kaufland Danubia');
+  await expect(navigation).toBeVisible();
+});
+
 test('low-confidence text and all-digit false matches never stop a live scan', async ({ page }) => {
   await ready(page);
   await page.clock.install();
