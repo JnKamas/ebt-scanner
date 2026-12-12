@@ -1053,22 +1053,63 @@ export default function EbtScanner({ version }: { version: string }) {
 
       {tab === "profile" && <section className="profile-panel"><p className="eyebrow">PROFILE</p><h2>Your EuroBillTracker profile.</h2><p>Your account and tracking statistics.</p>{account && <section className="stats-card" aria-label="My EuroBillTracker statistics"><span>MY EBT STATS</span><strong className="profile-name"><CountryFlag country={account.my_country} />{account.username}</strong><div><p><b>{account.totalbills}</b><small>notes</small></p><p><b>{account.totalhits}</b><small>hits</small></p><p><b>{notesPerHit}</b><small>notes / hit</small></p></div><PersonalProfile key={account.username} onTotals={updateTotals} /></section>}{account ? <div className="account-card"><span>Signed in to EuroBillTracker</span><strong className="profile-name"><CountryFlag country={account.my_country} />{account.username}</strong><small>{account.totalbills} notes · {account.totalhits} hits</small><button onClick={() => void logout()} disabled={isLoggingOut}>{isLoggingOut ? "Signing out..." : "Sign out"}</button>{logoutNeedsConfirmation && <button type="button" onClick={() => void logout(true)} disabled={isLoggingOut}>Sign out on this device only</button>}</div> : <form className="login-form" onSubmit={login}><label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" required /></label><label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></label><label className="remember-me"><input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} aria-describedby="remember-me-help" /><span>Remember me for up to 30 days</span></label><small id="remember-me-help">Checking this stores a sign-in cookie on this device for up to 30 days. EBT may ask you to sign in sooner.</small><button type="submit" disabled={isLoggingIn}>{isLoggingIn ? "Signing in…" : "Sign in to EuroBillTracker"}</button><aside className="privacy-summary" aria-label="Sign-in privacy"><p>Sign-in sends your EBT email and password through the app server on Vercel to EBT over HTTPS. The app does not save your password. An EBT session cookie keeps you signed in.</p><Link href="/about" target="_blank" rel="noopener noreferrer">Who maintains this app, password handling &amp; source status</Link></aside></form>}{message && <p className="notice" role="status">{message}</p>}</section>}
 
-      {tab === "settings" && <section className="settings-panel"><p className="eyebrow">SETTINGS</p><h2>Settings</h2><p>Settings are saved in this browser on this device and are not tied to your EuroBillTracker profile.</p><div className="scan-settings">
-          <h3>Scanning cameras</h3><small>Camera tests check the view and focus only. For text recognition, use the Scan controls in Entry.</small>
-          <small>First click Scan for cameras and allow camera access. Then select a camera separately for each code. Changing a selection never opens the camera.</small>
+      {tab === "settings" && <section className="settings-panel" aria-labelledby="settings-heading">
+        <h2 id="settings-heading">Settings</h2>
+        <p>These preferences are saved in this browser.</p>
+        {message && <p className="notice" role="status">{message}</p>}
+
+        <section className="settings-group" aria-labelledby="scanning-settings-heading">
+          <h3 id="scanning-settings-heading">Scanning</h3>
+          <label className="batch-toggle">
+            <input type="checkbox" checked={reusePrinterCode} onChange={(event) => setReusePrinterCode(event.target.checked)} aria-describedby="batch-toggle-help" />
+            <span>Use this printer code for multiple notes</span>
+          </label>
+          <p id="batch-toggle-help">Scan the printer code once, then scan serial numbers for banknotes of the same denomination.</p>
+          <p>Both scans require at least {Math.round(minimumOcrConfidence * 100)}% recognition confidence. Format and serial checksum checks still apply.</p>
+        </section>
+
+        <section className="settings-group" aria-labelledby="camera-settings-heading">
+          <h3 id="camera-settings-heading">Cameras</h3>
+          <p>Find available cameras, then choose one for each code. Use the camera tests to check the view and focus.</p>
           <button type="button" className="camera-test" onClick={() => void discoverCameras()} disabled={cameraPending || cameraOpen}>{cameraPending ? "Opening camera…" : "Scan for cameras"}</button>
-          {cameraListMessage && <small role="status">{cameraListMessage}</small>}
-          {(["printerCode", "serial"] as const).map((target) => <fieldset className="camera-setting" key={target}>
-            <legend>{target === "printerCode" ? "Printer code" : "Serial number"}</legend>
-            <label className="camera-choice">Camera<select value={cameraPreferences[target].deviceId} onChange={(event) => updateCameraPreference(target, { deviceId: event.target.value })}>
-              <option value="">Automatic rear camera</option>
-              {cameraPreferences[target].deviceId && !cameras.some((camera) => camera.deviceId === cameraPreferences[target].deviceId) && <option value={cameraPreferences[target].deviceId}>Saved camera (scan to check availability)</option>}
-              {cameras.map((camera, index) => <option key={camera.deviceId} value={camera.deviceId}>{camera.label || `Camera ${index + 1}`}</option>)}
-            </select></label>
-            <button type="button" className="camera-test" onClick={() => void openCamera(target, true)} disabled={cameraPending || cameraOpen}>Test camera: {labelFor(target)} (no recognition)</button>
-          </fieldset>)}
-          <label className="batch-toggle"><input type="checkbox" checked={reusePrinterCode} onChange={(event) => setReusePrinterCode(event.target.checked)} /><span>Use this printer code for multiple notes</span></label>
-          <small>Both scans require at least {Math.round(minimumOcrConfidence * 100)}% OCR confidence. Format and serial checksum checks still apply.</small></div>{installPlatform && <div className="setting"><span>{installPlatform === "ios" ? "Install on iPhone or iPad" : "Install on Android"}</span><small>{installPlatform === "ios" ? "In Safari: Share → Add to Home Screen" : "In Chrome: menu (⋮) → Add to Home screen → Install"}</small></div>}<div className="setting"><span>Clear local queue</span><button disabled={notes.length === 0 || isSubmitting} onClick={() => { if (!window.confirm(`Clear all ${notes.length} queued note${notes.length === 1 ? "" : "s"} from this browser? This cannot be undone.`)) return; setNotes([]); setEditingNote(null); setMessage("Local queue cleared."); }}>Clear</button></div>{message && <p className="notice" role="status">{message}</p>}</section>}
+          {cameraListMessage && <p role="status">{cameraListMessage}</p>}
+          <div className="settings-cameras">
+            {(["printerCode", "serial"] as const).map((target) => <fieldset className="camera-setting" key={target}>
+              <legend>{target === "printerCode" ? "Printer code" : "Serial number"}</legend>
+              <label className="camera-choice">
+                Camera
+                <select value={cameraPreferences[target].deviceId} onChange={(event) => updateCameraPreference(target, { deviceId: event.target.value })}>
+                  <option value="">Automatic rear camera</option>
+                  {cameraPreferences[target].deviceId && !cameras.some((camera) => camera.deviceId === cameraPreferences[target].deviceId) && <option value={cameraPreferences[target].deviceId}>Saved camera (scan to check availability)</option>}
+                  {cameras.map((camera, index) => <option key={camera.deviceId} value={camera.deviceId}>{camera.label || `Camera ${index + 1}`}</option>)}
+                </select>
+              </label>
+              <button type="button" className="camera-test" onClick={() => void openCamera(target, true)} disabled={cameraPending || cameraOpen}>Test camera: {labelFor(target)} (no recognition)</button>
+            </fieldset>)}
+          </div>
+        </section>
+
+        {installPlatform && <section className="settings-group" aria-labelledby="install-settings-heading">
+          <h3 id="install-settings-heading">{installPlatform === "ios" ? "Install on iPhone or iPad" : "Install on Android"}</h3>
+          <p>{installPlatform === "ios" ? "In Safari: Share → Add to Home Screen" : "In Chrome: menu (⋮) → Add to Home screen → Install"}</p>
+        </section>}
+
+        <section className="settings-group" aria-labelledby="local-data-heading">
+          <h3 id="local-data-heading">Local data</h3>
+          <div className="settings-queue-row">
+            <div>
+              <strong>Clear local queue</strong>
+              <p>Remove all banknotes waiting in this browser’s queue.</p>
+            </div>
+            <button type="button" disabled={notes.length === 0 || isSubmitting} onClick={() => {
+              if (!window.confirm(`Clear all ${notes.length} queued note${notes.length === 1 ? "" : "s"} from this browser? This cannot be undone.`)) return;
+              setNotes([]);
+              setEditingNote(null);
+              setMessage("Local queue cleared.");
+            }}>Clear</button>
+          </div>
+        </section>
+      </section>}
     </div>
 
     <nav className="bottom-nav" aria-label="Main navigation" hidden={keyboardViewportHeight !== null}>

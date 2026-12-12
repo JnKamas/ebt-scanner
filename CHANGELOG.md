@@ -6,6 +6,7 @@ Older entries describe those versions, including features since changed or remov
 
 Next version: **1.4.1**.
 
+- Group Settings into scanning, cameras, installation and local data.
 - Edit the banknote comment from inside the scanner. Recognition pauses while the editor is open.
 - Queue complete scans and start the next banknote automatically. Keep the last codes and photos visible until the next printer code is found.
 - Remove the demo banner from the scanner. The visual demo remains available at `/demo` on develop previews.
