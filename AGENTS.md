@@ -35,9 +35,11 @@
 
 - Show both codes side by side in the camera view. Scan the printer code first,
   prompt the user to turn the note over and scan the serial automatically in the
-  same view. Straighten tilted photos using the OCR polygons and show them in
-  equal-size tiles. Keep manual entry and separate rescan buttons for both fields inside the scanner. On the
-  Entry tab, show the location, comment and a single Scan button.
+  same view. Show proportional photos in equal-height cards, with one third of the
+  row for the printer code and two thirds for the serial. Queue complete scans
+  automatically and keep the previous captures visible until the next printer
+  code is read. Keep comment and manual code editing in the scanner. On Entry,
+  show the location, comment, printer-code reuse option and a single Scan button.
 - Only an explicit Scan control opens the camera. Rows, labels and inputs are
   ordinary editable fields and must never request camera access.
 - Show a large live preview. Prepare OCR before starting the full 15-second scan

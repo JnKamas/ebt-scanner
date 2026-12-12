@@ -4,18 +4,16 @@ Older entries describe those versions, including features since changed or remov
 
 ## [Unreleased]
 
-Next version: **1.4.1**.
+## [1.5.0] - 2026-12-12
 
-- Switch and save cameras directly in the live test for each code.
-- Move the option to reuse a printer code into Entry, above Scan.
-- Group Settings into scanning, cameras, installation and local data.
-- Edit the banknote comment from inside the scanner. Recognition pauses while the editor is open.
-- Queue complete scans and start the next banknote automatically. Keep the last codes and photos visible until the next printer code is found.
-- Remove the demo banner from the scanner. The visual demo remains available at `/demo` on develop previews.
-- Give the printer-code photo one third of the scanner row and the serial-number photo two thirds. Keep the two cards the same height while each crop retains its natural aspect ratio and the recognized code scales to the column width.
-- Offer Retry and Close after a scan times out. Retry resumes the same code and keeps any code already captured.
-- Show a numbered build version in the develop scanner and visual demo.
-- Keep the bottom navigation at the bottom of the app on iPhone, including after closing the on-screen keyboard in the Home Screen app.
+- Complete camera scans are queued automatically, and the scanner starts the next banknote. The previous codes and photos stay visible until the next printer code is found.
+- Review larger codes and full-width photos in matching-height cards. The printer code takes one third of the row and the serial number takes two thirds.
+- Edit the comment inside the scanner. Recognition pauses while the editor is open.
+- Retry the same code or close the scanner after a timeout.
+- Switch cameras inside a live camera test and save a camera separately for each code.
+- Find the printer-code reuse option on Entry. Settings groups camera controls, installation and local data.
+- Keep the bottom navigation docked after closing the keyboard in the iPhone Home Screen app.
+- Number develop previews and keep the visual demo available at its direct URL.
 
 ## [1.4.0] - 2026-12-11
 
