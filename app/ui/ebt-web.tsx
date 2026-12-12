@@ -32,22 +32,15 @@ function hasScanLocation({ country, postalCode, city }: Pick<Note, "country" | "
 }
 
 function ScanCapture({ capture, value, label, active, field }: { capture?: ScanPhoto; value: string; label: string; active: boolean; field?: ReactNode }) {
-  const boxWidth = capture?.boxes.length
-    ? Math.max(...capture.boxes.map((box) => box.x1)) - Math.min(...capture.boxes.map((box) => box.x0))
-    : 0;
-  // Enlarge the photo relative to the monospace value while accounting for crop padding.
-  const photoWidth = capture && boxWidth > 0 ? `${1.7 * capture.value.length * capture.width / boxWidth}ch` : undefined;
-
   return <section className={`camera-capture${active ? " camera-capture-active" : ""}`} aria-label={label}>
     <span>{label}</span>
     {field || <strong>{active ? "Scanning…" : value}</strong>}
-    <div className="camera-capture-slot">
-      {capture && !active && <svg className="camera-capture-photo" role="img" aria-label={`Captured ${label.toLowerCase()}`} viewBox={`0 0 ${capture.width} ${capture.height}`} style={{ width: photoWidth }}>
-        <image href={capture.image} width={capture.width} height={capture.height} />
-        {capture.boxes.map((box, index) => <rect key={index} className="result-box" vectorEffect="non-scaling-stroke"
-          x={box.x0} y={box.y0} width={box.x1 - box.x0} height={box.y1 - box.y0} />)}
-      </svg>}
-    </div>
+    {capture && !active && <svg className="camera-capture-photo" role="img" aria-label={`Captured ${label.toLowerCase()}`}
+      width={capture.width} height={capture.height} viewBox={`0 0 ${capture.width} ${capture.height}`}>
+      <image href={capture.image} width={capture.width} height={capture.height} />
+      {capture.boxes.map((box, index) => <rect key={index} className="result-box" vectorEffect="non-scaling-stroke"
+        x={box.x0} y={box.y0} width={box.x1 - box.x0} height={box.y1 - box.y0} />)}
+    </svg>}
   </section>;
 }
 
