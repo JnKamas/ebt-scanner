@@ -67,7 +67,7 @@ test('complete scans retain paired crops for review and remove the banknote afte
   await expect(review.getByRole('img', { name: 'Captured serial number' })).toBeVisible();
   await expect(review.getByRole('img', { name: 'Captured printer code' })).toBeVisible();
   await expect(review.locator('.camera-captures [role="img"]').first()).toHaveAttribute('aria-label', 'Captured printer code');
-  const sizes = await review.locator('.camera-capture').evaluateAll(captures => captures.map(capture => {
+  const captureSizes = await review.locator('.camera-capture').evaluateAll(captures => captures.map(capture => {
     const photo = capture.querySelector('.camera-capture-photo');
     const { width, height } = photo.getBoundingClientRect();
     const card = getComputedStyle(capture);
@@ -84,9 +84,9 @@ test('complete scans retain paired crops for review and remove the banknote afte
       aspectRatio: photo.viewBox.baseVal.width / photo.viewBox.baseVal.height,
     };
   }));
-  expect(Math.abs(sizes[0].cardWidth * 2 - sizes[1].cardWidth)).toBeLessThan(1);
-  expect(sizes[0].cardHeight).toBe(sizes[1].cardHeight);
-  for (const { contentWidth, width, height, aspectRatio, valueWidth } of sizes) {
+  expect(Math.abs(captureSizes[0].cardWidth * 2 - captureSizes[1].cardWidth)).toBeLessThan(1);
+  expect(captureSizes[0].cardHeight).toBe(captureSizes[1].cardHeight);
+  for (const { contentWidth, width, height, aspectRatio, valueWidth } of captureSizes) {
     expect(valueWidth / contentWidth).toBeGreaterThan(0.9);
     expect(valueWidth).toBeLessThanOrEqual(contentWidth);
     expect(Math.abs(contentWidth - width)).toBeLessThan(1);
