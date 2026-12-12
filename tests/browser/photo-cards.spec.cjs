@@ -65,11 +65,19 @@ test('complete scans retain paired crops for review and remove the banknote afte
   await expect(review.getByRole('img', { name: 'Captured serial number' })).toBeVisible();
   await expect(review.getByRole('img', { name: 'Captured printer code' })).toBeVisible();
   await expect(review.locator('.camera-captures [role="img"]').first()).toHaveAttribute('aria-label', 'Captured printer code');
-  const [printerSize, serialSize] = await review.locator('.camera-capture-photo').evaluateAll(photos => photos.map(photo => {
-    const { width, height } = photo.getBoundingClientRect();
-    return { width, height };
+  const sizes = await review.locator('.camera-capture').evaluateAll(captures => captures.map(capture => {
+    const value = document.createRange();
+    value.selectNodeContents(capture.querySelector('strong'));
+    return {
+      frameHeight: capture.querySelector('.camera-capture-slot').getBoundingClientRect().height,
+      valueWidth: value.getBoundingClientRect().width,
+      photoCodeWidth: capture.querySelector('.result-box').getBoundingClientRect().width,
+    };
   }));
-  expect(printerSize).toEqual(serialSize);
+  expect(sizes[0].frameHeight).toBe(sizes[1].frameHeight);
+  for (const { valueWidth, photoCodeWidth } of sizes) {
+    expect(Math.abs(valueWidth - photoCodeWidth)).toBeLessThan(2);
+  }
   await expect(review.getByText('OCR confidence', { exact: false })).toHaveCount(0);
   const [printer, serial] = await review.locator('.camera-capture').evaluateAll(captures =>
     captures.map(capture => {

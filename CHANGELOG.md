@@ -6,6 +6,7 @@ Older entries describe those versions, including features since changed or remov
 
 Next version: **1.4.1**.
 
+- Size the scanner’s two code photos to match the displayed values for easier comparison.
 - Offer Retry and Close after a scan times out. Retry resumes the same code and keeps any code already captured.
 - Show a numbered build version in the develop scanner and visual demo.
 - Keep the bottom navigation at the bottom of the app on iPhone, including after closing the on-screen keyboard in the Home Screen app.
