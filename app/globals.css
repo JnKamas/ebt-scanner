@@ -258,7 +258,11 @@ button { cursor:pointer; }
   font-weight:700;
   text-decoration:underline;
 }
-.result-actions > .edit-camera-codes { grid-column:1 / -1; }
+.edit-camera-codes:disabled { opacity:.5; cursor:default; }
+.live-camera-actions { width:min(920px,100%); margin:0 auto; display:flex; justify-content:space-between; gap:8px; }
+.live-camera-actions button:focus-visible { outline:2px solid white; outline-offset:2px; }
+.result-actions > .edit-camera-codes { justify-self:start; }
+.result-actions > .camera-edit-comment { grid-column:2; justify-self:end; }
 .demo-controls { margin:12px 0; padding:14px; border:1px solid var(--line); border-radius:10px; background:#e6f7f2; }
 .demo-controls h1 { margin:0 0 8px; font-size:20px; }
 .demo-controls p { font-size:13px; line-height:1.5; }
@@ -299,7 +303,7 @@ body:has(.shell-iphone) { padding:0; }
   .shell-iphone .bottom-nav { background:#fff; }
 }
 
-.scan-timeout {
+.scanner-dialog {
   width:min(400px, calc(100% - 32px));
   padding:20px;
   border:1px solid #3b5360;
@@ -307,8 +311,22 @@ body:has(.shell-iphone) { padding:0; }
   background:#102331;
   color:#f2f7f8;
 }
-.scan-timeout::backdrop { background:#020b1299; }
-.scan-timeout h2 { margin:0 0 8px; font-size:20px; }
-.scan-timeout p { margin:0 0 16px; line-height:1.45; }
-.scan-timeout-actions { display:grid; grid-template-columns:repeat(2, 1fr); gap:8px; }
-.scan-timeout-actions button:focus-visible { outline:2px solid white; outline-offset:2px; }
+.scanner-dialog::backdrop { background:#020b1299; }
+.scanner-dialog h2 { margin:0 0 8px; font-size:20px; }
+.scanner-dialog p { margin:0 0 16px; line-height:1.45; }
+.scanner-dialog-actions { display:grid; grid-template-columns:repeat(2, 1fr); gap:8px; }
+.scanner-dialog-actions button:focus-visible { outline:2px solid white; outline-offset:2px; }
+
+.scanner-dialog label { display:block; font-size:13px; font-weight:700; }
+.scanner-dialog textarea {
+  display:block;
+  width:100%;
+  margin:6px 0 16px;
+  padding:10px;
+  border:1px solid #728891;
+  border-radius:8px;
+  background:#020b12;
+  color:inherit;
+  font-size:16px;
+  resize:vertical;
+}

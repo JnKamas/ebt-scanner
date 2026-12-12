@@ -29,6 +29,10 @@ type ScanTimeout = { message: string; target: ScanTarget; reviewAfterPrinter: bo
 const scanLocationHint = "Enter the country, postal code, and city before scanning.";
 const queuedSerialHint = "This serial number is already queued. Scan a different banknote.";
 
+function showScannerDialog(dialog: HTMLDialogElement | null) {
+  if (dialog && !dialog.open) dialog.showModal();
+}
+
 function hasScanLocation({ country, postalCode, city }: Pick<Note, "country" | "postalCode" | "city">) {
   return Boolean(country.trim() && postalCode.trim() && city.trim());
 }
@@ -104,6 +108,8 @@ export default function EbtScanner({ version }: { version: string }) {
   const [reviewingNote, setReviewingNote] = useState(false);
   const [editingCodes, setEditingCodes] = useState(false);
   const [scanMessage, setScanMessage] = useState("");
+  const [scannerComment, setScannerComment] = useState<string | null>(null);
+  const editingCommentRef = useRef(false);
   const [scanTimeout, setScanTimeout] = useState<ScanTimeout | null>(null);
   const [latestPhotos, setLatestPhotos] = useState<CapturePhotos>({});
   const latestPhotosRef = useRef<CapturePhotos>({});
@@ -366,8 +372,13 @@ export default function EbtScanner({ version }: { version: string }) {
     ocrRef.current?.dispose();
   }, []);
 
-  function setScanDeadline(message: string, retryTarget?: ScanTarget) {
+  function clearScanDeadline() {
     if (scanTimeoutRef.current !== null) window.clearTimeout(scanTimeoutRef.current);
+    scanTimeoutRef.current = null;
+  }
+
+  function setScanDeadline(message: string, retryTarget?: ScanTarget) {
+    clearScanDeadline();
     scanTimeoutRef.current = window.setTimeout(() => {
       stopCamera();
       setMessage(message);
@@ -436,8 +447,7 @@ export default function EbtScanner({ version }: { version: string }) {
     cameraRequestRef.current += 1;
     setCameraPending(false);
     cameraActiveRef.current = false;
-    if (scanTimeoutRef.current) window.clearTimeout(scanTimeoutRef.current);
-    scanTimeoutRef.current = null;
+    clearScanDeadline();
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     setIsScanning(false);
@@ -450,6 +460,19 @@ export default function EbtScanner({ version }: { version: string }) {
     releaseCamera();
     setCameraOpen(false);
     setScanMessage("");
+  }
+
+  function editScannerComment() {
+    editingCommentRef.current = true;
+    setScannerComment(draftRef.current.comment);
+    clearScanDeadline();
+  }
+
+  function saveScannerComment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (scannerComment === null) return;
+    update("comment", scannerComment);
+    event.currentTarget.closest("dialog")?.close();
   }
 
   function closeScanner() {
@@ -569,7 +592,7 @@ export default function EbtScanner({ version }: { version: string }) {
     }, 50);
     const target = targetRef.current;
     const video = videoRef.current;
-    if (readingFrameRef.current || !video?.videoWidth || video.srcObject !== streamRef.current) {
+    if (editingCommentRef.current || readingFrameRef.current || !video?.videoWidth || video.srcObject !== streamRef.current) {
       scheduleFrame();
       return;
     }
@@ -609,7 +632,7 @@ export default function EbtScanner({ version }: { version: string }) {
       // for recognition and the saved code crop.
       const [result] = await ocr.predict(pixels, { textDetLimitSideLen: 1280, textDetLimitType: "max", textRecScoreThresh: 0 });
       const match = findValidCode(result?.items ?? [], target);
-      if (match && cameraActiveRef.current && request === cameraRequestRef.current && target === targetRef.current) {
+      if (match && !editingCommentRef.current && cameraActiveRef.current && request === cameraRequestRef.current && target === targetRef.current) {
         if (target === "serial" && notesRef.current.some((note) => note.serial === match.value)) {
           setCameraHint(queuedSerialHint);
           return;
@@ -949,6 +972,7 @@ export default function EbtScanner({ version }: { version: string }) {
             <button type="button" className="redo-scan" onClick={() => redoLiveScan("printerCode")}>{codeOk ? "Rescan printer code" : "Scan printer code"}</button>
             <button type="button" className="redo-scan" onClick={() => redoLiveScan("serial")}>{serialOk ? "Rescan serial number" : "Scan serial number"}</button>
             {!editingCodes && <button type="button" className="edit-camera-codes" onClick={() => enterCodesManually()}>Edit codes</button>}
+            <button type="button" className="edit-camera-codes camera-edit-comment" onClick={editScannerComment}>Edit comment</button>
             <button type="button" className="redo-scan" disabled={!storageReady} onClick={() => acceptScannedNote(false)}>Finish</button>
             <button type="button" className="continue-scan" disabled={!storageReady} onClick={() => acceptScannedNote(true)}>Next note</button>
           </div>
@@ -962,16 +986,37 @@ export default function EbtScanner({ version }: { version: string }) {
           {!cameraPreviewOnly && previousScan && <p className="camera-hint" role="status">Banknote queued. Scan the next banknote.</p>}
           {!cameraPreviewOnly && scanTarget === "serial" && codeOk && !carriedPrinterCodeRef.current && <p className="camera-flip-hint">Turn the note over and centre the serial number in the guide.</p>}
           <p className="camera-hint" aria-live="polite">{previewReady && <i />} {previewReady ? cameraHint : cameraPending ? "Allow camera access if your browser asks." : "Getting the preview ready..."}</p>
-          {!cameraPreviewOnly && <button type="button" className="edit-camera-codes" onClick={() => enterCodesManually()}>Enter codes manually</button>}
+          {!cameraPreviewOnly && <div className="live-camera-actions">
+            <button type="button" className="edit-camera-codes" onClick={() => enterCodesManually()}>Enter codes manually</button>
+            <button type="button" className="edit-camera-codes" onClick={editScannerComment} disabled={!previewReady}>Edit comment</button>
+          </div>}
         </>}
       </div>}
 
-      {scanTimeout && <dialog className="scan-timeout" aria-labelledby="scan-timeout-title" aria-describedby="scan-timeout-message"
-        ref={(dialog) => { if (dialog && !dialog.open) dialog.showModal(); }}
+      {scannerComment !== null && <dialog className="scanner-dialog" aria-labelledby="scanner-comment-title"
+        ref={showScannerDialog}
+        onClose={() => {
+          editingCommentRef.current = false;
+          setScannerComment(null);
+          if (cameraActiveRef.current) startCodeDeadline(targetRef.current);
+        }}>
+        <h2 id="scanner-comment-title">Edit comment</h2>
+        <form onSubmit={saveScannerComment}>
+          <label htmlFor="scanner-comment">{previousScan ? "Comment for the next banknote" : "Comment"}</label>
+          <textarea id="scanner-comment" rows={3} value={scannerComment} onChange={(event) => setScannerComment(event.target.value)} />
+          <div className="scanner-dialog-actions">
+            <button type="button" className="redo-scan" onClick={(event) => event.currentTarget.closest("dialog")?.close()}>Cancel</button>
+            <button type="submit" className="continue-scan">Save comment</button>
+          </div>
+        </form>
+      </dialog>}
+
+      {scanTimeout && <dialog className="scanner-dialog" aria-labelledby="scan-timeout-title" aria-describedby="scan-timeout-message"
+        ref={showScannerDialog}
         onClose={() => { setScanTimeout(null); setPreviousScan(null); }}>
         <h2 id="scan-timeout-title">Scanning timed out</h2>
         <p id="scan-timeout-message">{scanTimeout.message}</p>
-        <form method="dialog" className="scan-timeout-actions">
+        <form method="dialog" className="scanner-dialog-actions">
           <button type="button" className="continue-scan" onClick={() => {
             setScanTimeout(null);
             void openCamera(scanTimeout.target, false, scanTimeout.reviewAfterPrinter);

@@ -34,6 +34,7 @@ test('only explicit Scan opens the camera; both codes are captured in one sessio
   for (const scan of await scans.all()) await expect(scan).toBeEnabled();
   await page.getByLabel('Comment').click();
   expect(await page.evaluate(() => window.cameraRequests)).toBe(0);
+  await page.clock.install();
   await page.getByRole('button', { name: 'Scan', exact: true }).click();
   const scanner = page.getByRole('dialog', { name: 'Scan banknote with camera' });
   await expect(scanner.locator('video')).toBeVisible();
@@ -64,7 +65,14 @@ test('only explicit Scan opens the camera; both codes are captured in one sessio
     limitType: window.lastOcrParams.textDetLimitType,
     limitSideLen: window.lastOcrParams.textDetLimitSideLen,
   }))).toEqual({ rawPixels: true, limitType: 'max', limitSideLen: 1280 });
+  await scanner.getByRole('button', { name: 'Edit comment', exact: true }).click();
+  const commentEditor = page.getByRole('dialog', { name: 'Edit comment' });
+  await commentEditor.getByLabel('Comment', { exact: true }).fill('Edited in the scanner');
   await page.evaluate(value => { window.ocrItems = [value]; }, item('X00000000002'));
+  await page.clock.fastForward(16000);
+  await expect(commentEditor).toBeVisible();
+  await expect(page.locator('.camera-captures')).not.toContainText('X00000000002');
+  await commentEditor.getByRole('button', { name: 'Save comment' }).click();
   await expect(scanner.getByText('Banknote queued. Scan the next banknote.')).toBeVisible();
   await expect(scanner.getByText('Scanning printer code', { exact: true })).toBeVisible();
   await expect(scanner.getByText('R001I1', { exact: true })).toBeVisible();
@@ -83,6 +91,7 @@ test('only explicit Scan opens the camera; both codes are captured in one sessio
   await expect(page.locator('.note-list article')).toHaveCount(1);
   await expect(page.locator('.note-list')).toContainText('X00000000002');
   await expect(page.locator('.note-list article')).toContainText('€50');
+  await expect(page.locator('.note-list article')).toContainText('Edited in the scanner');
   expect(await page.evaluate(() => window.cameraRequests)).toBe(1);
   expect(await page.evaluate(() => window.cameraStops)).toBe(1);
 });
