@@ -81,6 +81,8 @@ button { cursor:pointer; }
 .camera-setting legend { padding:0 5px; color:var(--ink); font-size:13px; font-weight:800; }
 .camera-choice { display:grid; gap:6px; min-width:0; }
 .camera-choice select { width:100%; min-width:0; min-height:44px; padding:6px; border:1px solid var(--line); border-radius:7px; color:var(--ink); background:#fff; font-weight:500; }
+.camera-preview-choice { width:min(440px,100%); margin:10px auto 0; color:#d6e8e5; font-size:13px; font-weight:700; }
+.camera-preview-choice select { padding:6px 10px; border-color:#728891; background:#102331; color:#f2f7f8; font-size:16px; color-scheme:dark; }
 .camera-test { min-height:44px; padding:9px 12px; border:1px solid var(--line); border-radius:9px; background:var(--mint); color:var(--ink); font-weight:700; }
 .camera-setting .camera-test { background:var(--soft); }
 .camera-test:disabled { opacity:.5; }
@@ -97,7 +99,8 @@ button { cursor:pointer; }
 }
 .entry-scan:disabled { opacity:.55; cursor:default; }
 .scan-requirements { margin:8px 0 0; color:var(--muted); font-size:12px; text-align:center; }
-.settings-group .batch-toggle { display:flex; align-items:center; gap:9px; min-height:44px; }
+.entry-panel .batch-toggle { display:flex; align-items:center; gap:9px; min-height:44px; margin:4px 2px 0; color:#30495a; font-size:13px; font-weight:700; cursor:pointer; }
+.batch-toggle-help { margin:-3px 2px 0 29px; color:var(--muted); font-size:12px; line-height:1.35; }
 .batch-toggle input { flex:none; width:18px; height:18px; margin:0; accent-color:var(--mint-dark); }
 .note-list .queued-note { display:flex; align-items:flex-start; gap:10px; min-width:0; }
 .note-list .queued-note strong { flex:none; width:50px; }

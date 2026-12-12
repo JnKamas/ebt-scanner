@@ -6,6 +6,8 @@ Older entries describe those versions, including features since changed or remov
 
 Next version: **1.4.1**.
 
+- Switch and save cameras directly in the live test for each code.
+- Move the option to reuse a printer code into Entry, above Scan.
 - Group Settings into scanning, cameras, installation and local data.
 - Edit the banknote comment from inside the scanner. Recognition pauses while the editor is open.
 - Queue complete scans and start the next banknote automatically. Keep the last codes and photos visible until the next printer code is found.

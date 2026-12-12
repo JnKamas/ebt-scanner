@@ -21,7 +21,7 @@ Contact: [support@eurocoins.cc](mailto:support@eurocoins.cc)
 
 Each scan runs for up to 15 seconds and stops when it finds a valid code.
 You can edit either field or enter everything manually. Settings lets you choose
-cameras and test focus without recognition. For batches, enable **Use this printer code for multiple notes** in Settings.
+cameras and test focus without recognition. For batches, enable **Use this printer code for multiple notes** on Entry.
 
 The app also shows submission results, account totals and available hit journeys
 with maps. You can install it from your browser; on iPhone, use Safari's

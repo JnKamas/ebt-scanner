@@ -29,6 +29,14 @@ type ScanTimeout = { message: string; target: ScanTarget; reviewAfterPrinter: bo
 const scanLocationHint = "Enter the country, postal code, and city before scanning.";
 const queuedSerialHint = "This serial number is already queued. Scan a different banknote.";
 
+function CameraOptions({ cameras, deviceId }: { cameras: MediaDeviceInfo[]; deviceId: string }) {
+  return <>
+    <option value="">Automatic rear camera</option>
+    {deviceId && !cameras.some((camera) => camera.deviceId === deviceId) && <option value={deviceId}>Previously selected camera</option>}
+    {cameras.map((camera, index) => <option key={camera.deviceId} value={camera.deviceId}>{camera.label || `Camera ${index + 1}`}</option>)}
+  </>;
+}
+
 function showScannerDialog(dialog: HTMLDialogElement | null) {
   if (dialog && !dialog.open) dialog.showModal();
 }
@@ -124,6 +132,7 @@ export default function EbtScanner({ version }: { version: string }) {
   const [cameraListMessage, setCameraListMessage] = useState("");
   const [cameraPending, setCameraPending] = useState(false);
   const [cameraPreviewOnly, setCameraPreviewOnly] = useState(false);
+  const [testCameraId, setTestCameraId] = useState("");
   const previewOnlyRef = useRef(false);
   const cameraRequestRef = useRef(0);
   const draftRef = useRef(draft);
@@ -651,7 +660,7 @@ export default function EbtScanner({ version }: { version: string }) {
     }
   }
 
-  async function openCamera(target: ScanTarget, previewOnly = false, reviewAfterPrinter = false) {
+  async function openCamera(target: ScanTarget, previewOnly = false, reviewAfterPrinter = false, testDeviceId?: string) {
     if (!previewOnly && !hasScanLocation(draftRef.current)) {
       stopCamera();
       setMessage(scanLocationHint);
@@ -678,9 +687,9 @@ export default function EbtScanner({ version }: { version: string }) {
     setCameraPending(true);
     previewOnlyRef.current = previewOnly;
     setCameraPreviewOnly(previewOnly);
+    const deviceId = testDeviceId ?? cameraPreferences[target].deviceId;
+    if (previewOnly) setTestCameraId(deviceId);
     try {
-      const preference = cameraPreferences[target];
-      const deviceId = preference.deviceId;
       const constraints = (id: string): MediaStreamConstraints => ({ video: {
         ...(id ? { deviceId: { exact: id } } : { facingMode: { ideal: "environment" } }),
         width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 },
@@ -698,8 +707,9 @@ export default function EbtScanner({ version }: { version: string }) {
       await refreshCameras();
       if (request !== cameraRequestRef.current) { stream.getTracks().forEach((track) => track.stop()); return; }
       streamRef.current = stream;
+      if (testDeviceId !== undefined && !fallback) updateCameraPreference(target, { deviceId });
       const activeLabel = stream.getVideoTracks()[0]?.label || "Camera";
-      setCameraHint(`${activeLabel}. ${fallback ? "Saved camera unavailable; using the default. " : ""}${previewOnly ? "Check close-up focus. Recognition is off. Camera test closes after 15 seconds; no codes or photos are saved." : `Centre the ${labelFor(target)} inside the guide.`}`);
+      setCameraHint(`${activeLabel}. ${fallback ? "Selected camera unavailable; using the default. " : ""}${previewOnly ? "Check close-up focus. Recognition is off. Camera test closes after 15 seconds; no codes or photos are saved." : `Centre the ${labelFor(target)} inside the guide.`}`);
       cameraActiveRef.current = true;
       setPreviewReady(false);
       setCameraSession((current) => current + 1);
@@ -710,7 +720,9 @@ export default function EbtScanner({ version }: { version: string }) {
       const message = error instanceof DOMException && error.name === "NotAllowedError"
         ? "Camera access was blocked. Allow it in your browser settings or enter the codes manually."
         : "Could not start this camera. Close other camera apps, choose another camera in Settings, or enter the codes manually.";
-      if (previewOnly) {
+      if (testDeviceId !== undefined) {
+        setScanMessage("Could not switch cameras. Choose another camera or close the test.");
+      } else if (previewOnly) {
         stopCamera();
         setMessage(message);
       } else {
@@ -980,12 +992,20 @@ export default function EbtScanner({ version }: { version: string }) {
           <div className="camera-preview" aria-busy={!previewReady}>
             <video ref={videoRef} autoPlay playsInline muted />
             <span className="live-label"><i /> LIVE CAMERA</span>
-            {!previewReady && <div className="preview-loading" role="status"><span className="camera-spinner" aria-hidden="true" /><strong>Preparing camera...</strong><small>Your selected camera will appear when ready.</small></div>}
+            {!previewReady && <div className="preview-loading" role={scanMessage ? "alert" : "status"}>
+              {scanMessage ? <strong>{scanMessage}</strong> : <><span className="camera-spinner" aria-hidden="true" /><strong>Preparing camera...</strong><small>Your selected camera will appear when ready.</small></>}
+            </div>}
             <div ref={cameraFrameRef} className="camera-frame" aria-hidden="true" />
           </div>
           {!cameraPreviewOnly && previousScan && <p className="camera-hint" role="status">Banknote queued. Scan the next banknote.</p>}
           {!cameraPreviewOnly && scanTarget === "serial" && codeOk && !carriedPrinterCodeRef.current && <p className="camera-flip-hint">Turn the note over and centre the serial number in the guide.</p>}
-          <p className="camera-hint" aria-live="polite">{previewReady && <i />} {previewReady ? cameraHint : cameraPending ? "Allow camera access if your browser asks." : "Getting the preview ready..."}</p>
+          {!scanMessage && <p className="camera-hint" aria-live="polite">{previewReady && <i />} {previewReady ? cameraHint : cameraPending ? "Allow camera access if your browser asks." : "Getting the preview ready..."}</p>}
+          {cameraPreviewOnly && <label className="camera-choice camera-preview-choice">
+            Camera
+            <select value={testCameraId} disabled={cameraPending} onChange={(event) => void openCamera(scanTarget, true, false, event.target.value)}>
+              <CameraOptions cameras={cameras} deviceId={testCameraId} />
+            </select>
+          </label>}
           {!cameraPreviewOnly && <div className="live-camera-actions">
             <button type="button" className="edit-camera-codes" onClick={() => enterCodesManually()}>Enter codes manually</button>
             <button type="button" className="edit-camera-codes" onClick={editScannerComment} disabled={!previewReady}>Edit comment</button>
@@ -1033,6 +1053,11 @@ export default function EbtScanner({ version }: { version: string }) {
         {locationMessage && <p className="notice location-notice" role="status">{locationMessage}</p>}
         <EntryLocationFields key={account?.username || "signed-out"} signedIn={Boolean(account)} location={draft} comment={draft.comment} onChange={update} onChoose={(location) => updateDraft((current) => ({ ...current, ...location }))} />
 
+        <label className="batch-toggle">
+          <input type="checkbox" checked={reusePrinterCode} onChange={(event) => setReusePrinterCode(event.target.checked)} aria-describedby="batch-toggle-help" />
+          <span>Use this printer code for multiple notes</span>
+        </label>
+        <p id="batch-toggle-help" className="batch-toggle-help">Scan the printer code once for banknotes of the same denomination.</p>
         <button className="entry-scan" type="button" onClick={() => void openCamera(reusePrinterCode && codeOk ? "serial" : "printerCode")} disabled={!canScan} aria-describedby={scanLocationOk ? undefined : "scan-location-hint"}>Scan</button>
         {!scanLocationOk && <p id="scan-location-hint" className="scan-requirements">{scanLocationHint}</p>}
         {message && <p className="notice" role="status">{message}</p>}
@@ -1060,11 +1085,6 @@ export default function EbtScanner({ version }: { version: string }) {
 
         <section className="settings-group" aria-labelledby="scanning-settings-heading">
           <h3 id="scanning-settings-heading">Scanning</h3>
-          <label className="batch-toggle">
-            <input type="checkbox" checked={reusePrinterCode} onChange={(event) => setReusePrinterCode(event.target.checked)} aria-describedby="batch-toggle-help" />
-            <span>Use this printer code for multiple notes</span>
-          </label>
-          <p id="batch-toggle-help">Scan the printer code once, then scan serial numbers for banknotes of the same denomination.</p>
           <p>Both scans require at least {Math.round(minimumOcrConfidence * 100)}% recognition confidence. Format and serial checksum checks still apply.</p>
         </section>
 
@@ -1079,9 +1099,7 @@ export default function EbtScanner({ version }: { version: string }) {
               <label className="camera-choice">
                 Camera
                 <select value={cameraPreferences[target].deviceId} onChange={(event) => updateCameraPreference(target, { deviceId: event.target.value })}>
-                  <option value="">Automatic rear camera</option>
-                  {cameraPreferences[target].deviceId && !cameras.some((camera) => camera.deviceId === cameraPreferences[target].deviceId) && <option value={cameraPreferences[target].deviceId}>Saved camera (scan to check availability)</option>}
-                  {cameras.map((camera, index) => <option key={camera.deviceId} value={camera.deviceId}>{camera.label || `Camera ${index + 1}`}</option>)}
+                  <CameraOptions cameras={cameras} deviceId={cameraPreferences[target].deviceId} />
                 </select>
               </label>
               <button type="button" className="camera-test" onClick={() => void openCamera(target, true)} disabled={cameraPending || cameraOpen}>Test camera: {labelFor(target)} (no recognition)</button>

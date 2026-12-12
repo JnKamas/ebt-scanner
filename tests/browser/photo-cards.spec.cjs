@@ -166,11 +166,29 @@ test('complete scans retain paired crops for review and remove the banknote afte
 test('camera tests do not recognize or save banknotes', async ({ page }) => {
   await start(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.evaluate(value => { window.ocrItems = [value]; }, item('R001A1'));
+  await page.evaluate(value => {
+    window.ocrItems = [value];
+    navigator.mediaDevices.enumerateDevices = async () => [
+      { kind: 'videoinput', deviceId: 'wide', label: 'Wide camera' },
+      { kind: 'videoinput', deviceId: 'closeup', label: 'Close-up camera' },
+    ];
+    const acquire = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = constraints => {
+      window.testedCameraId = constraints.video.deviceId?.exact;
+      return acquire({ video: true, audio: false });
+    };
+  }, item('R001A1'));
   await page.getByRole('button', { name: 'Test camera: printer code (no recognition)', exact: true }).click();
-  await expect(page.locator('.camera-hint')).toContainText('Recognition is off');
+  const cameraTest = page.getByRole('dialog');
+  await expect(cameraTest.locator('.camera-hint')).toContainText('Recognition is off');
+  await cameraTest.getByRole('combobox', { name: 'Camera' }).selectOption('closeup');
+  await expect(cameraTest.locator('.camera-hint')).toContainText('Recognition is off');
+  expect(await page.evaluate(() => window.testedCameraId)).toBe('closeup');
+  expect(await page.evaluate(() => window.cameraStops)).toBe(1);
   expect(await page.evaluate(() => window.ocrPredictions)).toBe(0);
-  await page.getByRole('button', { name: 'Close camera' }).click();
+  await cameraTest.getByRole('button', { name: 'Close camera' }).click();
+  await expect(page.getByRole('group', { name: 'Printer code' }).getByLabel('Camera')).toHaveValue('closeup');
+  await expect(page.getByRole('group', { name: 'Serial number' }).getByLabel('Camera')).toHaveValue('');
   await history(page);
   await expect(page.getByRole('heading', { name: 'No banknotes yet', exact: true })).toBeVisible();
   expect(await counts(page)).toEqual({ banknotes: 0, crops: 0 });
@@ -283,9 +301,7 @@ test('confirmed submission removes crops and pending saves after an initial reco
 test('automatic scanning reuses the printer code and ignores queued serials', async ({ page }) => {
   await start(page);
   await fillLocation(page);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('checkbox', { name: 'Use this printer code for multiple notes' }).check();
-  await page.getByRole('button', { name: 'Entry', exact: true }).click();
   await printerScan(page);
   await page.getByRole('button', { name: '€20', exact: true }).click();
   await page.evaluate(value => { window.ocrItems = [value]; }, item(note.serial));
