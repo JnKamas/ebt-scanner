@@ -69,7 +69,10 @@ test('complete scans retain paired crops for review and remove the banknote afte
     const photo = capture.querySelector('.camera-capture-photo');
     const { width, height } = photo.getBoundingClientRect();
     const card = getComputedStyle(capture);
+    const value = document.createRange();
+    value.selectNodeContents(capture.querySelector('strong'));
     return {
+      valueWidth: value.getBoundingClientRect().width,
       cardWidth: capture.getBoundingClientRect().width,
       contentWidth: parseFloat(card.width) - parseFloat(card.paddingLeft) - parseFloat(card.paddingRight)
         - parseFloat(card.borderLeftWidth) - parseFloat(card.borderRightWidth),
@@ -79,7 +82,9 @@ test('complete scans retain paired crops for review and remove the banknote afte
     };
   }));
   expect(Math.abs(sizes[0].cardWidth * 2 - sizes[1].cardWidth)).toBeLessThan(1);
-  for (const { contentWidth, width, height, aspectRatio } of sizes) {
+  for (const { contentWidth, width, height, aspectRatio, valueWidth } of sizes) {
+    expect(valueWidth / contentWidth).toBeGreaterThan(0.9);
+    expect(valueWidth).toBeLessThanOrEqual(contentWidth);
     expect(Math.abs(contentWidth - width)).toBeLessThan(1);
     expect(Math.abs(width / aspectRatio - height)).toBeLessThan(1);
   }

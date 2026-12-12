@@ -222,7 +222,7 @@ button { cursor:pointer; }
   margin:0 auto 10px;
   flex:none;
 }
-.camera-capture { display:grid; gap:4px; padding:7px 8px; border:1px solid #3b5360; border-radius:10px; background:#102331; }
+.camera-capture { display:grid; container-type:inline-size; gap:4px; padding:7px 8px; border:1px solid #3b5360; border-radius:10px; background:#102331; }
 .camera-capture-active { border-color:var(--mint); }
 .camera-capture > span { color:#b7cbd1; font-size:11px; }
 .camera-capture > strong { color:#f2f7f8; font:700 clamp(12px,3vw,20px)/1.2 ui-monospace,SFMono-Regular,Consolas,monospace; text-align:center; }

@@ -7,7 +7,7 @@ Older entries describe those versions, including features since changed or remov
 Next version: **1.4.1**.
 
 - Remove the demo banner from the scanner. The visual demo remains available at `/demo` on develop previews.
-- Give the printer-code photo one third of the scanner row and the serial-number photo two thirds. Each crop fills its column at its natural aspect ratio.
+- Give the printer-code photo one third of the scanner row and the serial-number photo two thirds. Each crop fills its column at its natural aspect ratio, and the recognized code scales to the column width.
 - Offer Retry and Close after a scan times out. Retry resumes the same code and keeps any code already captured.
 - Show a numbered build version in the develop scanner and visual demo.
 - Keep the bottom navigation at the bottom of the app on iPhone, including after closing the on-screen keyboard in the Home Screen app.

@@ -31,10 +31,14 @@ function hasScanLocation({ country, postalCode, city }: Pick<Note, "country" | "
   return Boolean(country.trim() && postalCode.trim() && city.trim());
 }
 
-function ScanCapture({ capture, value, label, active, field }: { capture?: ScanPhoto; value: string; label: string; active: boolean; field?: ReactNode }) {
+function ScanCapture({ capture, value, label, active, field, emptyLabel = "Waiting" }: { capture?: ScanPhoto; value: string; label: string; active: boolean; field?: ReactNode; emptyLabel?: string }) {
+  // A standard monospace glyph takes about 0.6em. Leave a small margin for font differences.
+  const fontSize = !active && (value.length === 6 || value.length === 12)
+    ? `calc(100cqi / ${value.length * 0.625})`
+    : undefined;
   return <section className={`camera-capture${active ? " camera-capture-active" : ""}`} aria-label={label}>
     <span>{label}</span>
-    {field || <strong>{active ? "Scanning…" : value}</strong>}
+    {field || <strong style={{ fontSize }}>{active ? "Scanning…" : value || emptyLabel}</strong>}
     {capture && !active && <svg className="camera-capture-photo" role="img" aria-label={`Captured ${label.toLowerCase()}`}
       width={capture.width} height={capture.height} viewBox={`0 0 ${capture.width} ${capture.height}`}>
       <image href={capture.image} width={capture.width} height={capture.height} />
@@ -890,11 +894,11 @@ export default function EbtScanner({ version }: { version: string }) {
             {denominations.map((value) => <button type="button" key={value} className={draft.denomination === value ? "chosen" : ""} aria-pressed={draft.denomination === value} onClick={() => chooseDenomination(value)} disabled={cameraPending}>€{value}</button>)}
           </div>
           <div className="camera-captures">
-            <ScanCapture capture={printerPhoto} value={draft.printerCode || (reviewingNote ? "Missing" : "Waiting")} label="Printer code" active={!reviewingNote && scanTarget === "printerCode"} field={editingCodes && <div className="camera-code-field">
+            <ScanCapture capture={printerPhoto} value={draft.printerCode} emptyLabel={reviewingNote ? "Missing" : "Waiting"} label="Printer code" active={!reviewingNote && scanTarget === "printerCode"} field={editingCodes && <div className="camera-code-field">
               <input id="printer-code" aria-label="Printer code" value={draft.printerCode} onChange={(event) => update("printerCode", event.target.value)} placeholder="R001A1" autoCapitalize="characters" spellCheck={false} aria-invalid={Boolean(draft.printerCode) && !codeOk} />
               <BanknoteFlag serial={draft.serial} printerCode={draft.printerCode} />
             </div>} />
-            <ScanCapture capture={serialPhoto} value={draft.serial || "Waiting"} label="Serial number" active={!reviewingNote && scanTarget === "serial"} field={editingCodes && <div className="camera-code-field">
+            <ScanCapture capture={serialPhoto} value={draft.serial} label="Serial number" active={!reviewingNote && scanTarget === "serial"} field={editingCodes && <div className="camera-code-field">
               <input id="serial-number" aria-label="Serial number" value={draft.serial} onChange={(event) => update("serial", event.target.value)} placeholder="S02896734778" autoCapitalize="characters" spellCheck={false} aria-invalid={Boolean(draft.serial) && !serialOk} />
               <BanknoteFlag serial={draft.serial} />
             </div>} />
