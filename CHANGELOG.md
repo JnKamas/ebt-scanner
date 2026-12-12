@@ -4,6 +4,8 @@ Older entries describe those versions, including features since changed or remov
 
 ## [Unreleased]
 
+Next version: **1.5.1**.
+
 ## [1.5.0] - 2026-12-12
 
 - Complete camera scans are queued automatically, and the scanner starts the next banknote. The previous codes and photos stay visible until the next printer code is found.
