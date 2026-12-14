@@ -6,6 +6,8 @@ Older entries describe those versions, including features since changed or remov
 
 Next version: **1.5.1**.
 
+- Keep the iPhone Entry form aligned with the keyboard and restore normal scrolling after editing comments.
+
 ## [1.5.0] - 2026-12-12
 
 - Complete camera scans are queued automatically, and the scanner starts the next banknote. The previous codes and photos stay visible until the next printer code is found.

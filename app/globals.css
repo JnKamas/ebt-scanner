@@ -292,8 +292,15 @@ button { cursor:pointer; }
 
 /* iPhone WebKit can paint fixed elements above the viewport bottom after editing. */
 .shell-content { display:contents; }
+html:has(.shell-iphone),
+body:has(.shell-iphone) {
+  height:100%;
+  overflow:hidden;
+  overscroll-behavior:none;
+}
 body:has(.shell-iphone) { padding:0; }
 .shell-iphone {
+  position:relative;
   display:flex;
   flex-direction:column;
   height:100dvh;

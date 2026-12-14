@@ -112,22 +112,34 @@ test.describe('iPhone layout', () => {
     await expect.poll(distanceFromBottom).toBeLessThan(1);
     await comment.fill('Kaufland Danubia');
     await expect(navigation).toBeVisible();
+    const shell = page.locator('.shell-iphone');
 
     await page.evaluate(() => {
       const viewport = window.visualViewport;
       Object.defineProperty(viewport, 'height', { configurable: true, value: document.documentElement.clientHeight - 300 });
+      Object.defineProperty(viewport, 'offsetTop', { configurable: true, value: 110 });
       viewport.dispatchEvent(new Event('resize'));
     });
     await expect(navigation).toBeHidden();
+    await expect(shell).toHaveCSS('top', '110px');
+
+    await page.evaluate(() => {
+      const viewport = window.visualViewport;
+      Object.defineProperty(viewport, 'offsetTop', { configurable: true, value: 80 });
+      viewport.dispatchEvent(new Event('scroll'));
+    });
+    await expect(shell).toHaveCSS('top', '80px');
 
     await page.evaluate(() => {
       const viewport = window.visualViewport;
       delete viewport.height;
+      delete viewport.offsetTop;
       viewport.dispatchEvent(new Event('resize'));
     });
     await expect(comment).toBeFocused();
     await expect(comment).toHaveValue('Kaufland Danubia');
     await expect(navigation).toBeVisible();
+    await expect.poll(() => shell.evaluate(element => element.style.top)).toBe('');
     await expect.poll(distanceFromBottom).toBeLessThan(1);
   });
 });

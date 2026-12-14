@@ -65,7 +65,7 @@ function ScanCapture({ capture, value, label, active, field, emptyLabel = "Waiti
 
 export default function EbtScanner({ version }: { version: string }) {
   const [tab, setTab] = useState<Tab>("entry");
-  const [keyboardViewportHeight, setKeyboardViewportHeight] = useState<number | null>(null);
+  const [keyboardViewport, setKeyboardViewport] = useState<{ height: number; top: number } | null>(null);
   const [isIPhone, setIsIPhone] = useState(false);
   const [logoutNeedsConfirmation, setLogoutNeedsConfirmation] = useState(false);
   const [installPlatform, setInstallPlatform] = useState<"ios" | "android" | null>(null);
@@ -159,21 +159,47 @@ export default function EbtScanner({ version }: { version: string }) {
     const viewport = window.visualViewport;
     if (!viewport) return;
 
-    const updateKeyboardVisibility = () => {
-      // The software keyboard shrinks the visual viewport, while the layout viewport stays in place.
+    let keyboardWasOpen = false;
+    let focusFrame = 0;
+    const updateKeyboardViewport = () => {
+      // iOS can pan the visual viewport as well as shrink it when revealing a field.
       const layoutHeight = document.documentElement.clientHeight;
-      const keyboardOpen = viewport.scale === 1 && layoutHeight - viewport.height > 100;
-      setKeyboardViewportHeight(keyboardOpen ? viewport.height : null);
+      const height = viewport.height;
+      const top = Math.max(0, viewport.offsetTop);
+      const active = document.activeElement;
+      const editing = active instanceof HTMLElement && (active.isContentEditable || active.matches(
+        'textarea, input:not([type="checkbox"], [type="radio"], [type="file"], [type="button"], [type="submit"]):not([readonly])',
+      ));
+      const keyboardOpen = viewport.scale === 1 && layoutHeight - height > 100 && (!isIPhone || editing);
+      setKeyboardViewport(previous => {
+        if (!keyboardOpen) return null;
+        return previous?.height === height && previous.top === top ? previous : { height, top };
+      });
+      const keyboardClosed = keyboardWasOpen && !keyboardOpen;
+      keyboardWasOpen = keyboardOpen;
+      // The form's own scroll position stays in .shell-content.
+      if (isIPhone && keyboardClosed) window.scrollTo(0, 0);
     };
 
-    viewport.addEventListener("resize", updateKeyboardVisibility);
-    window.addEventListener("resize", updateKeyboardVisibility);
-    updateKeyboardVisibility();
-    return () => {
-      viewport.removeEventListener("resize", updateKeyboardVisibility);
-      window.removeEventListener("resize", updateKeyboardVisibility);
+    const updateAfterFocus = () => {
+      cancelAnimationFrame(focusFrame);
+      focusFrame = requestAnimationFrame(updateKeyboardViewport);
     };
-  }, []);
+    viewport.addEventListener("resize", updateKeyboardViewport);
+    viewport.addEventListener("scroll", updateKeyboardViewport);
+    window.addEventListener("resize", updateKeyboardViewport);
+    document.addEventListener("focusin", updateAfterFocus);
+    document.addEventListener("focusout", updateAfterFocus);
+    updateKeyboardViewport();
+    return () => {
+      cancelAnimationFrame(focusFrame);
+      viewport.removeEventListener("resize", updateKeyboardViewport);
+      viewport.removeEventListener("scroll", updateKeyboardViewport);
+      window.removeEventListener("resize", updateKeyboardViewport);
+      document.removeEventListener("focusin", updateAfterFocus);
+      document.removeEventListener("focusout", updateAfterFocus);
+    };
+  }, [isIPhone]);
 
   useEffect(() => {
     const userAgent = navigator.userAgent;
@@ -945,7 +971,7 @@ export default function EbtScanner({ version }: { version: string }) {
   const serialPhoto = shownPhotos.serial?.value === shownCodes.serial ? shownPhotos.serial : undefined;
   const scanTitle = editingCodes ? "Enter banknote details" : reviewingNote ? "Review scanned banknote" : "Scan banknote with camera";
 
-  return <main className={isIPhone ? "shell shell-iphone" : "shell"} style={isIPhone && keyboardViewportHeight !== null ? { height: keyboardViewportHeight } : undefined}>
+  return <main className={isIPhone ? "shell shell-iphone" : "shell"} style={isIPhone && keyboardViewport ? { height: keyboardViewport.height, top: keyboardViewport.top } : undefined}>
     <div className="shell-content">
       <header className="topbar">
         <div className="brand"><span className="brand-mark">€</span><span>EBT <b>Scanner</b></span></div>
@@ -1130,7 +1156,7 @@ export default function EbtScanner({ version }: { version: string }) {
       </section>}
     </div>
 
-    <nav className="bottom-nav" aria-label="Main navigation" hidden={keyboardViewportHeight !== null}>
+    <nav className="bottom-nav" aria-label="Main navigation" hidden={keyboardViewport !== null}>
       {(["entry", "queue", "profile", "settings"] as const).map((item) => <button type="button" key={item} className={tab === item ? "active" : ""} aria-current={tab === item ? "page" : undefined} onClick={() => setTab(item)}>
         <span aria-hidden="true">{item === "profile" ? <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="12" cy="8" r="3.5" /><path d="M5 21v-2a7 7 0 0 1 14 0v2" /></svg> : { entry: "+", queue: "\u2261", settings: "\u2699" }[item]}</span>
         {{ entry: "Entry", queue: "Queue", profile: "Profile", settings: "Settings" }[item]}{item === "queue" && notes.length > 0 && <b>{notes.length}</b>}
