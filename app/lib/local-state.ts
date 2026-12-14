@@ -20,7 +20,7 @@ export function readLocalState(storage: StorageAccess): { notes: Note[]; draft: 
     if (draft) {
       const parsed: unknown = JSON.parse(draft);
       if (!isDraft(parsed)) throw new Error("Invalid draft");
-      result.draft = draftOnly(parsed);
+      result.draft = { ...draftOnly(parsed), denomination: parsed.denomination || result.draft.denomination };
     } else {
       const legacy = storage.getItem("ebt-web-location");
       if (legacy) {

@@ -1,5 +1,5 @@
 export const denominations = ["5", "10", "20", "50", "100", "200", "500"];
-export const blankDraft = () => ({ serial: "", printerCode: "", denomination: "", country: "", city: "", postalCode: "", comment: "" });
+export const blankDraft = () => ({ serial: "", printerCode: "", denomination: "5", country: "", city: "", postalCode: "", comment: "" });
 export type Draft = ReturnType<typeof blankDraft>;
 export const draftFields = Object.keys(blankDraft()) as (keyof Draft)[];
 export type Note = Draft & { id: string; createdAt: string };

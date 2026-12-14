@@ -8,6 +8,8 @@ Next version: **1.5.1**.
 
 - Keep the iPhone Entry form aligned with the keyboard and restore normal scrolling after editing comments.
 - Show only queued banknotes in Queue and remove their saved code crops when clearing the local queue.
+- Preselect €5 when no denomination has been chosen.
+- Open the full app changelog from About & privacy.
 
 ## [1.5.0] - 2026-12-12
 

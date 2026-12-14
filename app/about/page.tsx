@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import AppInformation from "../ui/app-information";
+import { getDevelopPreviewVersion } from "../lib/develop-preview";
 import packageInfo from "../../package.json";
 
 const repository = "https://github.com/JnKamas/ebt-scanner";
@@ -15,10 +16,12 @@ export const metadata: Metadata = {
 
 export default function About() {
   return <main className="shell about-page">
-    <div className="about-header"><Link href="/" className="about-back">← Back to scanner</Link><AppInformation version={packageInfo.version} showAbout={false} /></div>
+    <div className="about-header"><Link href="/" className="about-back">← Back to scanner</Link><AppInformation version={getDevelopPreviewVersion() ?? packageInfo.version} showAbout={false} /></div>
     <p className="eyebrow">ABOUT & PRIVACY</p>
     <h1>Who runs EBT Scanner, and where your data goes.</h1>
     <p className="about-intro">An independent EuroBillTracker client for scanning banknotes and preparing entries. You can scan, edit and queue notes without signing in. An internet connection is required.</p>
+
+    <Link href="/changelog" className="about-changelog">Changelog</Link>
 
     <section aria-labelledby="author-heading">
       <h2 id="author-heading">Who maintains it</h2>
@@ -29,7 +32,7 @@ export default function About() {
     <section aria-labelledby="scan-privacy-heading">
       <h2 id="scan-privacy-heading">Scanning and local storage</h2>
       <p>Text recognition uses PaddleOCR with PP-OCRv6 tiny models in your browser. The recognition models download on first use. Camera frames and captured scan images are processed on your device; the app does not upload them.</p>
-      <p>Drafts, queued notes, saved locations, comments and camera preferences stay in this browser’s local storage. Only cropped images of the recognized code boxes, their captured codes and timestamps are saved in this browser separately from the queue. Saved banknote cards also retain the note details, including location and comment. Confirmed submission removes the banknote record and code crops unless another banknote still uses a crop. Rejected or unconfirmed notes remain queued. Clearing the queue alone does not delete saved records. Queued banknotes can be edited directly on their cards. Deleting a banknote also removes its code crops unless another banknote uses them. They are not synced between devices. Clearing this site’s data removes them. When you submit a batch, its note codes, denominations, locations and comments pass through the app’s server to EBT.</p>
+      <p>Drafts, queued notes, saved locations, comments and camera preferences stay in this browser’s local storage. Only cropped images of the recognized code boxes, their captured codes and timestamps are saved in this browser separately from the queue. Saved banknote cards also retain the note details, including location and comment. Confirmed submission removes the banknote record and code crops unless another banknote still uses a crop. Rejected or unconfirmed notes remain queued. Clearing the local queue also removes the queued banknote records and their unshared code crops. Queued banknotes can be edited directly on their cards. Deleting a banknote also removes its code crops unless another banknote uses them. They are not synced between devices. Clearing this site’s data removes them. When you submit a batch, its note codes, denominations, locations and comments pass through the app’s server to EBT.</p>
     </section>
 
     <section aria-labelledby="login-privacy-heading">
