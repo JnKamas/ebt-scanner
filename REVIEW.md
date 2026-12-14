@@ -6,6 +6,8 @@ Automated tests cover scanning, note entry, saved drafts, sign-in and submission
 handling. They use made-up account data and simulated EBT responses. You can see the
 results in [GitHub Actions](https://github.com/JnKamas/ebt-scanner/actions).
 
+Release **1.5.1** covers iPhone keyboard layout and scrolling, local queue cleanup, the €5 default denomination, and the in-app changelog.
+
 Release **1.5.0** covers automatic queueing, preserving the previous captures while scanning the next note, editing the comment during a scan, timeout retry and dismissal, switching cameras in a test, and the iPhone keyboard layout.
 
 Release **1.4.0** covers the single Scan entry point, automatic transition from printer code to serial number, denomination changes inside the scanner, equal-size photo tiles, straightening tilted captures, and a stable duplicate serial warning.
