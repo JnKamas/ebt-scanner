@@ -228,6 +228,15 @@ test('banknote save failures retain the paired record for one retry without bloc
   await expect(page.getByRole('heading', { name: 'No banknotes yet', exact: true })).toBeVisible();
 });
 
+test('an empty queue stays empty with old scan cards in this browser', async ({ page }) => {
+  await start(page);
+  await seed(page, 2);
+  const list = await history(page);
+  await expect(page.getByRole('heading', { name: 'No banknotes yet', exact: true })).toBeVisible();
+  await expect(list.locator('article')).toHaveCount(0);
+  expect(await counts(page)).toEqual({ banknotes: 2, crops: 3 });
+});
+
 test('only queued banknotes are listed and removing one protects shared printer crops', async ({ page }) => {
   await start(page, { notes: [note, seededNote(5), seededNote(6)] });
   await seed(page, 23);

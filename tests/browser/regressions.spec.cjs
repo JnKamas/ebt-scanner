@@ -197,7 +197,7 @@ test('clearing the queue requires confirmation and persists only after acceptanc
   await page.goto('/');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   page.once('dialog', async dialog => {
-    expect(dialog.message()).toContain('Clear all 1 queued note');
+    expect(dialog.message()).toContain('Clear 1 queued note and their saved code crops');
     await dialog.dismiss();
   });
   await page.getByRole('button', { name: 'Clear', exact: true }).click();
