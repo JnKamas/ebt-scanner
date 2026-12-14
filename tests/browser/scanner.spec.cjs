@@ -167,7 +167,12 @@ test('low-confidence text and all-digit false matches never stop a live scan', a
   await expect(page.getByText('Scanning serial number', { exact: true })).toBeVisible();
   await expect(page.getByRole('img', { name: 'Captured printer code' })).toBeVisible();
   await page.evaluate(value => { window.ocrItems = [value]; }, item('X00000000002'));
-  await expect(page.getByRole('dialog', { name: 'Review scanned banknote' })).toBeVisible();
+  const scanner = page.getByRole('dialog', { name: 'Scan banknote with camera' });
+  await expect(scanner.getByRole('button', { name: '€5', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(scanner.getByRole('status')).toContainText('Banknote queued. Scan the next banknote.');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('ebt-web-queue')).map(({ serial, denomination }) => ({ serial, denomination })))).toEqual([
+    { serial: 'X00000000002', denomination: '5' },
+  ]);
 });
 
 test('missing frames still close the camera after 15 seconds', async ({ page }) => {
