@@ -145,27 +145,19 @@ export async function readScanNoteCard(id: string): Promise<{ card?: ScanNoteCar
   } finally { db.close(); }
 }
 
-export async function listScanNoteCards(search = "", before?: Pick<ScanNoteCard, "createdAt" | "id">): Promise<{ cards: ScanNoteCard[]; more: boolean }> {
+export async function listScanNoteCards(ids: string[]): Promise<ScanNoteCard[]> {
+  if (!ids.length) return [];
   const db = await openPhotos();
   try {
     return await new Promise((resolve, reject) => {
       const transaction = db.transaction("cards", "readonly");
-      const range = before ? IDBKeyRange.upperBound([before.createdAt, before.id], true) : undefined;
-      const request = transaction.objectStore("cards").index("created").openCursor(range, "prev");
+      const store = transaction.objectStore("cards");
       const cards: ScanNoteCard[] = [];
-      const query = search.trim().toUpperCase();
-      let more = false;
-      request.onsuccess = () => {
-        const cursor = request.result;
-        if (!cursor) return;
-        const card = cursor.value as ScanNoteCard;
-        if (!query || card.serial.includes(query) || card.printerCode.includes(query)) {
-          if (cards.length === 20) { more = true; return; }
-          cards.push(card);
-        }
-        cursor.continue();
-      };
-      transaction.oncomplete = () => resolve({ cards, more });
+      for (const id of ids) {
+        const request = store.get(id);
+        request.onsuccess = () => { if (request.result) cards.push(request.result); };
+      }
+      transaction.oncomplete = () => resolve(cards);
       transaction.onabort = () => reject(transaction.error);
       transaction.onerror = () => reject(transaction.error);
     });
@@ -176,6 +168,10 @@ export async function listScanNoteCards(search = "", before?: Pick<ScanNoteCard,
 // Remove one banknote and its crops atomically, preserving crops reused by other notes.
 export function deleteScanNoteCard(id: string) {
   return deleteMatchingCards((card) => card.id === id);
+}
+
+export function deleteScanNoteCards(ids: ReadonlySet<string>) {
+  return deleteMatchingCards((card) => ids.has(card.id));
 }
 
 // Retire submitted history saved by earlier versions as well.

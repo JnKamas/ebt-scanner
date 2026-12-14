@@ -7,6 +7,7 @@ Older entries describe those versions, including features since changed or remov
 Next version: **1.5.1**.
 
 - Keep the iPhone Entry form aligned with the keyboard and restore normal scrolling after editing comments.
+- Show only queued banknotes in Queue and remove their saved code crops when clearing the local queue.
 
 ## [1.5.0] - 2026-12-12
 

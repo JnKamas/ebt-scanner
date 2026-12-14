@@ -8,7 +8,7 @@ import { EbtAccount, Receipt, SubmissionResult, submissionStatus } from "../lib/
 import BanknoteFlag from "./banknote-flag";
 import CountryFlag from "./country-flag";
 import BanknoteQueueList from "./banknote-queue-list";
-import { saveScanNoteCard, deleteScanNoteCard, ScanPhoto } from "../lib/scan-photos";
+import { saveScanNoteCard, deleteScanNoteCard, deleteScanNoteCards, ScanPhoto } from "../lib/scan-photos";
 import { cropScanPhoto } from "../lib/scan-photo-crop";
 import { locateAddress, locationPermissionMessage } from "../lib/location";
 import { findValidCode, minimumOcrConfidence, ScanTarget } from "../lib/banknote-scan";
@@ -832,6 +832,45 @@ export default function EbtScanner({ version }: { version: string }) {
     setNotes((current) => current.filter((note) => note.id !== id));
   }
 
+  async function clearLocalQueue() {
+    const cleared = notesRef.current;
+    if (!cleared.length || isSubmitting || storageBlockedRef.current) return;
+    if (!window.confirm(`Clear ${cleared.length} queued note${cleared.length === 1 ? "" : "s"} and their saved code crops from this browser? This cannot be undone.`)) return;
+    const ids = new Set(cleared.map(note => note.id));
+
+    try {
+      await navigator.locks.request("ebt-web-submission", { ifAvailable: true }, async lock => {
+        if (!lock) { setMessage("Another tab is submitting notes. Wait for it to finish before clearing the queue."); return; }
+        const error = await navigator.locks.request("ebt-web-local-state", () => {
+          const remaining = notesRef.current.filter(note => !ids.has(note.id));
+          const draft = savedRef.current.draft;
+          const error = writeLocalState(window.localStorage, remaining, draft, savedRef.current);
+          if (!error) {
+            savedRef.current = { notes: remaining, draft };
+            notesRef.current = remaining;
+            setNotes(remaining);
+            setEditingNote(null);
+          }
+          return error;
+        });
+        if (error) { setStorageError(error); return; }
+
+        queuePhotoWrite(async () => {
+          try {
+            await deleteScanNoteCards(ids);
+            for (const id of ids) delete pendingCardCropsRef.current[id];
+            setUnsavedCards(current => current.filter(item => !ids.has(item.note.id)));
+            setMessage("Local queue cleared.");
+          } catch {
+            setUnsavedCards(current => [...current.filter(item => !ids.has(item.note.id)), ...cleared.map(note => ({ note, photos: {}, submitted: true }))]);
+            setMessage("Local queue cleared. Saved code crops still need local cleanup.");
+          }
+        });
+        await photoWritesRef.current;
+      });
+    } catch { setStorageError("Browser storage is unavailable. The local queue could not be cleared."); }
+  }
+
   function applyEbtDefaults(ebtAccount: EbtAccount) {
     updateDraft((current) => ({ ...current, country: current.country || ebtAccount.my_country || "", city: current.city || ebtAccount.my_city || "", postalCode: current.postalCode || ebtAccount.my_zip || "" }));
   }
@@ -1071,8 +1110,10 @@ export default function EbtScanner({ version }: { version: string }) {
         </form>
       </dialog>}
 
-      {unsavedCards.length > 0 && <p className="notice" role="alert">{unsavedCards.some((item) => item.submitted) ? "Some submitted records could not be removed. Retry local cleanup; do not resubmit them to EBT." : "Banknote records could not be saved. Keep this page open and free browser storage. Your queue is separate."} <button type="button" onClick={() => {
-        unsavedCards.forEach(({ note, photos, submitted }) => queuePhotoWrite(() => storePhotoCard(note, photos, submitted)));
+      {unsavedCards.length > 0 && <p className="notice" role="alert">{unsavedCards.some((item) => item.submitted) ? "Some removed banknotes still have local records. Retry local cleanup." : "Banknote records could not be saved. Keep this page open and free browser storage. Your queue is separate."} <button type="button" onClick={() => {
+        unsavedCards.forEach(({ note, photos, submitted }) => {
+          if (submitted || notesRef.current.some(queued => queued.id === note.id)) queuePhotoWrite(() => storePhotoCard(note, photos, submitted));
+        });
       }}>{unsavedCards.some((item) => item.submitted) ? "Retry local cleanup" : "Retry saving banknotes"}</button></p>}
       {tab === "entry" && <section className="entry-panel">
         <div className="section-heading"><span>Where did you get it?</span><button onClick={useLocation} disabled={isLocating}>{isLocating ? "Finding location…" : "Use my location"}</button></div>
@@ -1143,14 +1184,9 @@ export default function EbtScanner({ version }: { version: string }) {
           <div className="settings-queue-row">
             <div>
               <strong>Clear local queue</strong>
-              <p>Remove all banknotes waiting in this browser’s queue.</p>
+              <p>Remove the queued banknotes and their saved code crops from this browser.</p>
             </div>
-            <button type="button" disabled={notes.length === 0 || isSubmitting} onClick={() => {
-              if (!window.confirm(`Clear all ${notes.length} queued note${notes.length === 1 ? "" : "s"} from this browser? This cannot be undone.`)) return;
-              setNotes([]);
-              setEditingNote(null);
-              setMessage("Local queue cleared.");
-            }}>Clear</button>
+            <button type="button" disabled={notes.length === 0 || isSubmitting} onClick={() => void clearLocalQueue()}>Clear</button>
           </div>
         </section>
       </section>}

@@ -203,7 +203,6 @@ button { cursor:pointer; }
 .banknote-queue-card .queue-actions { justify-content:flex-end; margin-top:6px; }
 
 
-.load-banknotes { display:block; margin:16px auto; min-height:40px; padding:8px 14px; border:1px solid var(--line); border-radius:8px; background:#e6f7f2; color:var(--ink); }
 
 .banknote-card-view,.banknote-inline-edit { margin:0; }
 .banknote-inline-edit .banknote-code-pair { grid-template-rows:auto; }

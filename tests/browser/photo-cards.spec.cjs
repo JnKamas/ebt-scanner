@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const { setup, note, fillLocation, openManualCodes } = require('./fixtures.cjs');
+const seededNote = index => ({ ...note, id: `banknote-${index}`, serial: `X${String(index).padStart(11, '0')}` });
 const item = text => ({ text, score: 0.95, poly: [[10, 10], [100, 10], [100, 30], [10, 30]] });
 
 async function history(page) {
@@ -220,16 +221,19 @@ test('banknote save failures retain the paired record for one retry without bloc
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Clear', exact: true }).click();
   await expect(page.getByText('Local queue cleared.', { exact: true })).toBeVisible();
-  await expect((await history(page)).locator('.banknote-queue-card')).toHaveCount(1);
+  await expect((await history(page)).locator('.banknote-queue-card')).toHaveCount(0);
+  expect(await counts(page)).toEqual({ banknotes: 0, crops: 0 });
+  await page.reload();
+  await history(page);
+  await expect(page.getByRole('heading', { name: 'No banknotes yet', exact: true })).toBeVisible();
 });
 
-test('the unified list paginates and deletes a whole banknote while protecting shared printer crops', async ({ page }) => {
-  await start(page, { notes: [note] });
+test('only queued banknotes are listed and removing one protects shared printer crops', async ({ page }) => {
+  await start(page, { notes: [note, seededNote(5), seededNote(6)] });
   await seed(page, 23);
   const list = await history(page);
-  await expect(list.locator('article')).toHaveCount(21);
-  await page.getByRole('button', { name: 'Load more banknotes', exact: true }).click();
-  await expect(list.locator('article')).toHaveCount(24);
+  await expect(list.locator('article')).toHaveCount(3);
+  await expect(list.getByText('X00000000000', { exact: true })).toHaveCount(0);
   const target = list.locator('article').filter({ has: page.getByRole('button', { name: 'Remove X00000000005', exact: true }) });
   page.once('dialog', dialog => dialog.dismiss());
   await target.getByRole('button', { name: 'Remove X00000000005', exact: true }).click();
@@ -240,11 +244,11 @@ test('the unified list paginates and deletes a whole banknote while protecting s
   expect(await counts(page)).toEqual({ banknotes: 22, crops: 23 });
   await expect(list.getByRole('button', { name: `Edit ${note.serial}`, exact: true })).toHaveCount(1);
   await expect(list.locator('article').filter({ hasText: 'X00000000006' }).locator('.code-photo')).toHaveCount(2);
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('ebt-web-queue')).length)).toBe(1);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('ebt-web-queue')).length)).toBe(2);
 });
 
 test('older submitted history is removed while a queued banknote keeps its shared printer crop', async ({ page }) => {
-  await start(page);
+  await start(page, { notes: [seededNote(1)] });
   await seed(page, 2);
   await page.evaluate(async () => {
     const db = await new Promise(resolve => { const request = indexedDB.open('ebt-scan-photos'); request.onsuccess = () => resolve(request.result); });
@@ -264,7 +268,7 @@ test('older submitted history is removed while a queued banknote keeps its share
 });
 
 test('older paired banknotes retain their association while wider preview captures are cropped', async ({ page }) => {
-  await start(page);
+  await start(page, { notes: [seededNote(0)] });
   await seed(page, 1, true);
   const archive = await history(page);
   await expect(archive.locator('.banknote-queue-card')).toHaveCount(1);
