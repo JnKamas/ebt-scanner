@@ -4,6 +4,8 @@ Older entries describe those versions, including features since changed or remov
 
 ## [Unreleased]
 
+Next version: **1.5.2**.
+
 ## [1.5.1] - 2026-12-14
 
 - Keep the iPhone Entry form aligned with the keyboard and restore normal scrolling after editing comments.
