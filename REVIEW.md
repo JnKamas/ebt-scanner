@@ -6,6 +6,8 @@ Automated tests cover scanning, note entry, saved drafts, sign-in and submission
 handling. They use made-up account data and simulated EBT responses. You can see the
 results in [GitHub Actions](https://github.com/JnKamas/ebt-scanner/actions).
 
+Release **1.5.2** uses the full screen for Entry and the camera in the iPhone Home Screen app and adds the mint € Home Screen icon.
+
 Release **1.5.1** covers iPhone keyboard layout and scrolling, local queue cleanup, the €5 default denomination, and the in-app changelog.
 
 Release **1.5.0** covers automatic queueing, preserving the previous captures while scanning the next note, editing the comment during a scan, timeout retry and dismissal, switching cameras in a test, and the iPhone keyboard layout.
