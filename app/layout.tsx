@@ -8,7 +8,10 @@ export const metadata: Metadata = {
   applicationName: "EBT Scanner",
   manifest: "/manifest.webmanifest",
   appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "EBT Scanner" },
-  icons: { icon: "/icon.svg", apple: "/icon.svg" }
+  icons: {
+    icon: "/icon.svg",
+    apple: { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }
+  }
 };
 
 export const viewport: Viewport = {

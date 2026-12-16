@@ -7,6 +7,7 @@ Older entries describe those versions, including features since changed or remov
 Next version: **1.5.2**.
 
 - Use the full screen for Entry and the camera in the iPhone Home Screen app.
+- Show the app’s mint € logo on the iPhone Home Screen.
 
 ## [1.5.1] - 2026-12-14
 
