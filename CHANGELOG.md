@@ -4,7 +4,9 @@ Older entries describe those versions, including features since changed or remov
 
 ## [Unreleased]
 
-Next version: **1.5.3**.
+## [1.5.3] - 2026-12-16
+
+- Show only the release version in production. Keep the three-digit view number on previews.
 
 ## [1.5.2] - 2026-12-16
 

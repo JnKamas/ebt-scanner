@@ -1,8 +1,8 @@
 import EbtScanner from "./ui/ebt-web";
 import packageInfo from "../package.json";
-import { getDevelopPreviewVersion } from "./lib/develop-preview";
+import { getPreviewVersion } from "./lib/develop-preview";
 
 export default function Home() {
-  const previewVersion = getDevelopPreviewVersion();
+  const previewVersion = getPreviewVersion();
   return <EbtScanner version={previewVersion ?? packageInfo.version} />;
 }

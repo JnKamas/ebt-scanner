@@ -19,6 +19,7 @@
   as well as CHANGELOG.md; preserve released versions and tags.
 - Reuse the prepared Unreleased version for changes before the next release;
   do not bump it again for each development commit.
+- Display `vX.Y.Z` in production and `vX.Y.Z.NNN` in previews.
 - Increment the three-digit revision in `app/lib/develop-preview.ts` whenever
   publishing an updated `develop` preview. Reset it to `001` when preparing the
   next package version.

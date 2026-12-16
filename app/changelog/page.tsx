@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import Link from "next/link";
 import packageInfo from "../../package.json";
-import { getDevelopPreviewVersion } from "../lib/develop-preview";
+import { getPreviewVersion } from "../lib/develop-preview";
 import AppInformation from "../ui/app-information";
 
 export const metadata: Metadata = { title: "Changelog | EBT Scanner" };
@@ -23,7 +23,7 @@ const releases = headings.map(([heading, version, date], index) => {
 });
 
 export default function Changelog() {
-  const previewVersion = getDevelopPreviewVersion();
+  const previewVersion = getPreviewVersion();
   const visibleReleases = releases.filter(release => release.date || (previewVersion && release.changes.length));
   return <main className="shell about-page changelog-page">
     <div className="about-header">

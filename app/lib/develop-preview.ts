@@ -8,6 +8,12 @@ export function isDevelopPreview() {
     || (process.env.VERCEL_ENV === "preview" && process.env.VERCEL_GIT_COMMIT_REF === "develop");
 }
 
+export function getPreviewVersion() {
+  return process.env.VERCEL_ENV === "preview" || process.env.NODE_ENV === "development"
+    ? `${packageInfo.version}.${previewRevision}`
+    : undefined;
+}
+
 export function getDevelopPreviewVersion() {
-  return isDevelopPreview() ? `${packageInfo.version}.${previewRevision}` : undefined;
+  return isDevelopPreview() ? getPreviewVersion() : undefined;
 }

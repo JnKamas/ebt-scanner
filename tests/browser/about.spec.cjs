@@ -10,7 +10,7 @@ test('version and privacy remain in the header on every tab and Settings explain
   for (const tab of ['Entry', /^Queue/, 'Profile', 'Settings']) {
     await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: tab, exact: true }).click();
     await page.evaluate(() => window.scrollTo(0, 0));
-    await expect(information.locator('.app-version')).toHaveText(`v${version}.001`);
+    await expect(information.locator('.app-version')).toHaveText(`v${version}`);
     await expect(information.getByRole('link', { name: 'About & privacy', exact: true })).toBeInViewport();
     await expect(page.locator('footer')).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -24,7 +24,7 @@ test('version and privacy remain in the header on every tab and Settings explain
   await information.getByRole('link', { name: 'About & privacy', exact: true }).click();
   const about = await popupReady;
   await expect(about).toHaveURL(/\/about$/);
-  await expect(about.locator('.app-version')).toHaveText(`v${version}.001`);
+  await expect(about.locator('.app-version')).toHaveText(`v${version}`);
   expect(await page.evaluate(() => window.cameraRequests)).toBe(0);
   await page.screenshot({ path: 'test-results/settings-header-mobile.png', fullPage: true });
 });
