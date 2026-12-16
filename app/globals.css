@@ -329,11 +329,20 @@ body:has(.shell-iphone) { padding:0; }
 }
 
 @media (display-mode:standalone) {
-  /* WebKit can exclude the safe area from dvh in Home Screen apps. */
+  /* Use the same full height for the document, app shell and scanner on iOS. */
+  html:has(.shell-iphone),
+  body:has(.shell-iphone),
   .shell-iphone { height:100vh; }
+
   html:has(.shell-iphone),
   body:has(.shell-iphone),
   .shell-iphone .bottom-nav { background:#fff; }
+
+  /* A fixed overlay can stop above the bottom edge in iPhone Home Screen apps. */
+  .shell-iphone .camera-sheet { position:absolute; }
+
+  html:has(.shell-iphone .camera-sheet),
+  body:has(.shell-iphone .camera-sheet) { background:#020b12; }
 }
 
 .scanner-dialog {

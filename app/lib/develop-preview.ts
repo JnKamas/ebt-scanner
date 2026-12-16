@@ -1,6 +1,6 @@
 import packageInfo from "../../package.json";
 
-const previewRevision = "001";
+const previewRevision = "002";
 
 // Vercel production builds never expose the visual demo, even from develop.
 export function isDevelopPreview() {

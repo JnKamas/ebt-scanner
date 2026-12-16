@@ -6,6 +6,8 @@ Older entries describe those versions, including features since changed or remov
 
 Next version: **1.5.2**.
 
+- Use the full screen for Entry and the camera in the iPhone Home Screen app.
+
 ## [1.5.1] - 2026-12-14
 
 - Keep the iPhone Entry form aligned with the keyboard and restore normal scrolling after editing comments.
