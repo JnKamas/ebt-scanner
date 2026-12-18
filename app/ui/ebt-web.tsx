@@ -366,7 +366,7 @@ export default function EbtScanner({ version }: { version: string }) {
   const codeOk = isCodeValid(clean(draft.printerCode));
   const denominationOk = denominations.includes(draft.denomination);
   const scanLocationOk = hasScanLocation(draft);
-  const canScan = scanLocationOk && ocrStatus !== "loading" && !isScanning && !cameraPending;
+  const canScan = storageReady && scanLocationOk && ocrStatus !== "loading" && !isScanning && !cameraPending;
   const batch = useMemo(() => submissionBatch(notes), [notes]);
   const total = useMemo(() => notes.reduce((sum, note) => sum + Number(note.denomination), 0), [notes]);
   const notesPerHit = account && Number(account.totalhits) > 0 ? (Number(account.totalbills) / Number(account.totalhits)).toFixed(1) : "—";
@@ -607,13 +607,11 @@ export default function EbtScanner({ version }: { version: string }) {
       switchLiveTarget("serial");
       return;
     }
-    if (target === "serial") {
-      if (!storageReady || storageBlockedRef.current) {
-        setScanMessage("Browser storage is unavailable. The scan is still in your draft.");
-      } else if (addNote(true)) {
-        startNextNote();
-        return;
-      }
+    // A complete camera scan follows the same queue path as Next note, including
+    // when the printer code is the last code to be rescanned.
+    if (addNote(true)) {
+      startNextNote();
+      return;
     }
     releaseCamera();
     setReviewingNote(true);
@@ -1043,6 +1041,7 @@ export default function EbtScanner({ version }: { version: string }) {
             </div>} />
           </div>
         </>}
+        {!cameraPreviewOnly && storageError && <p className="camera-hint" role="alert">{storageError} New scans may only be in this open tab.</p>}
         {reviewingNote ? <>
           {scanMessage ? <p className="camera-hint" role="alert">{scanMessage}</p> : !denominationOk && <p className="camera-hint">Choose a denomination for this banknote.</p>}
           <div className="result-actions">

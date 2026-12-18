@@ -6,6 +6,8 @@ Older entries describe those versions, including features since changed or remov
 
 Next version: **1.5.4**.
 
+- Continue scanning automatically after both valid codes are captured, including after rescanning a printer code. Show any browser storage error inside the scanner.
+
 ## [1.5.3] - 2026-12-16
 
 - Show only the release version in production. Keep the three-digit view number on previews.

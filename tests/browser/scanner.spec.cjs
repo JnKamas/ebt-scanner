@@ -96,6 +96,36 @@ test('only explicit Scan opens the camera; both codes are captured in one sessio
   expect(await page.evaluate(() => window.cameraStops)).toBe(1);
 });
 
+test('a complete scan continues automatically even when browser storage is blocked', async ({ page }) => {
+  await ready(page, true, { 'ebt-web-queue': 'invalid saved queue' });
+  await page.evaluate(value => { window.ocrItems = [value]; }, item('R001I1'));
+  await page.getByRole('button', { name: 'Scan', exact: true }).click();
+  const scanner = page.getByRole('dialog', { name: 'Scan banknote with camera' });
+  await expect(scanner.getByText('Scanning serial number', { exact: true })).toBeVisible();
+  await page.evaluate(value => { window.ocrItems = [value]; }, item('X00000000002'));
+  await expect(scanner.getByText('Banknote queued. Scan the next banknote.')).toBeVisible();
+  await expect(scanner.getByText('Scanning printer code', { exact: true })).toBeVisible();
+  await expect(scanner.getByRole('alert')).toContainText('New scans may only be in this open tab.');
+  await expect(scanner.getByRole('button', { name: 'Next note' })).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('ebt-web-queue'))).toBe('invalid saved queue');
+  await scanner.getByRole('button', { name: 'Close camera' }).click();
+  await page.getByRole('button', { name: /^Queue/ }).click();
+  await expect(page.locator('.note-list article')).toHaveCount(1);
+});
+
+test('scanning the last missing printer code automatically queues a complete note', async ({ page }) => {
+  await ready(page);
+  await page.getByRole('button', { name: 'Scan', exact: true }).click();
+  await page.getByText('Enter codes manually', { exact: true }).click();
+  await page.getByRole('textbox', { name: 'Serial number' }).fill('X00000000002');
+  await page.evaluate(value => { window.ocrItems = [value]; }, item('R001I1'));
+  await page.getByRole('button', { name: 'Scan printer code', exact: true }).click();
+  const scanner = page.getByRole('dialog', { name: 'Scan banknote with camera' });
+  await expect(scanner.getByText('Banknote queued. Scan the next banknote.')).toBeVisible();
+  await expect(scanner.getByRole('button', { name: 'Next note' })).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('ebt-web-queue')).length)).toBe(1);
+});
+
 test.describe('iPhone layout', () => {
   const { defaultBrowserType, ...iphone } = devices['iPhone 13'];
   test.use(iphone);
