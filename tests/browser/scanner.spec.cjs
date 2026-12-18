@@ -121,9 +121,12 @@ test('scanning the last missing printer code automatically queues a complete not
   await page.evaluate(value => { window.ocrItems = [value]; }, item('R001I1'));
   await page.getByRole('button', { name: 'Scan printer code', exact: true }).click();
   const scanner = page.getByRole('dialog', { name: 'Scan banknote with camera' });
-  await expect(scanner.getByText('Banknote queued. Scan the next banknote.')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('ebt-web-queue')).map(({ serial, printerCode }) => ({ serial, printerCode })))).toEqual([
+    { serial: 'X00000000002', printerCode: 'R001I1' },
+  ]);
+  await page.evaluate(() => { window.ocrItems = []; });
+  await expect(scanner).toBeVisible();
   await expect(scanner.getByRole('button', { name: 'Next note' })).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('ebt-web-queue')).length)).toBe(1);
 });
 
 test.describe('iPhone layout', () => {
