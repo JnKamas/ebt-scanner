@@ -124,8 +124,11 @@ test('scanning the last missing printer code automatically queues a complete not
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('ebt-web-queue')).map(({ serial, printerCode }) => ({ serial, printerCode })))).toEqual([
     { serial: 'X00000000002', printerCode: 'R001I1' },
   ]);
+  await expect(scanner.getByText('Scanning printer code', { exact: true })).toBeVisible();
+  await expect(scanner.getByText('Banknote queued. Scan the next banknote.')).toBeVisible();
   await page.evaluate(value => { window.ocrItems = [value]; }, item('R002A1'));
   await expect(scanner.getByText('Scanning serial number', { exact: true })).toBeVisible();
+  await expect(scanner.getByText('R002A1', { exact: true })).toBeVisible();
   await page.evaluate(value => { window.ocrItems = [value]; }, item('X00000000011'));
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('ebt-web-queue')).map(note => note.serial))).toEqual([
     'X00000000011', 'X00000000002',

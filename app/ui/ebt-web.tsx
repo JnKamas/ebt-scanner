@@ -153,6 +153,7 @@ export default function EbtScanner({ version }: { version: string }) {
   const readingFrameRef = useRef(false);
   const scanTimeoutRef = useRef<number | null>(null);
   const reviewAfterPrinterRef = useRef(false);
+  const previousPrinterInFrameRef = useRef<string | null>(null);
   const carriedPrinterCodeRef = useRef(false);
 
   useEffect(() => {
@@ -482,6 +483,7 @@ export default function EbtScanner({ version }: { version: string }) {
     cameraRequestRef.current += 1;
     setCameraPending(false);
     cameraActiveRef.current = false;
+    previousPrinterInFrameRef.current = null;
     clearScanDeadline();
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
@@ -556,9 +558,10 @@ export default function EbtScanner({ version }: { version: string }) {
     startCodeDeadline(target);
   }
 
-  function startNextNote() {
+  function startNextNote(lastCapturedPrinterCode?: string) {
     reviewAfterPrinterRef.current = false;
     const target = reusePrinterCode ? "serial" : "printerCode";
+    previousPrinterInFrameRef.current = target === "printerCode" && cameraActiveRef.current ? lastCapturedPrinterCode ?? null : null;
     if (cameraActiveRef.current) switchLiveTarget(target);
     else void openCamera(target);
   }
@@ -611,7 +614,7 @@ export default function EbtScanner({ version }: { version: string }) {
     // A complete camera scan follows the same queue path as Next note, including
     // when the printer code is the last code to be rescanned.
     if (addNote(true)) {
-      startNextNote();
+      startNextNote(target === "printerCode" ? capture.value : undefined);
       return;
     }
     releaseCamera();
@@ -666,6 +669,12 @@ export default function EbtScanner({ version }: { version: string }) {
       // for recognition and the saved code crop.
       const [result] = await ocr.predict(pixels, { textDetLimitSideLen: 1280, textDetLimitType: "max", textRecScoreThresh: 0 });
       const match = findValidCode(result?.items ?? [], target);
+      if (target === "printerCode" && previousPrinterInFrameRef.current && cameraActiveRef.current && request === cameraRequestRef.current && target === targetRef.current) {
+        // If a printer-code rescan completed the previous note, wait for that
+        // code to leave the view or for a different code before starting the next.
+        if (match?.value === previousPrinterInFrameRef.current) return;
+        previousPrinterInFrameRef.current = null;
+      }
       if (match && !editingCommentRef.current && cameraActiveRef.current && request === cameraRequestRef.current && target === targetRef.current) {
         if (target === "serial" && notesRef.current.some((note) => note.serial === match.value)) {
           setCameraHint(queuedSerialHint);
