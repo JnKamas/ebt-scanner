@@ -557,6 +557,7 @@ export default function EbtScanner({ version }: { version: string }) {
   }
 
   function startNextNote() {
+    reviewAfterPrinterRef.current = false;
     const target = reusePrinterCode ? "serial" : "printerCode";
     if (cameraActiveRef.current) switchLiveTarget(target);
     else void openCamera(target);
