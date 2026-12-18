@@ -4,7 +4,7 @@ Older entries describe those versions, including features since changed or remov
 
 ## [Unreleased]
 
-Next version: **1.5.4**.
+## [1.5.4] - 2026-12-18
 
 - Continue scanning automatically after both valid codes are captured, including after rescanning a printer code. Show any browser storage error inside the scanner.
 
