@@ -103,7 +103,7 @@ test('a complete scan continues automatically even when browser storage is block
   const scanner = page.getByRole('dialog', { name: 'Scan banknote with camera' });
   await expect(scanner.getByText('Scanning serial number', { exact: true })).toBeVisible();
   await page.evaluate(value => { window.ocrItems = [value]; }, item('X00000000002'));
-  await expect(scanner.getByText('Banknote queued. Scan the next banknote.')).toBeVisible();
+  await expect(scanner.getByText('Note held in this tab. Retry saving before closing.')).toBeVisible();
   await expect(scanner.getByText('Scanning printer code', { exact: true })).toBeVisible();
   await expect(scanner.getByRole('alert')).toContainText('New scans may only be in this open tab.');
   await expect(scanner.getByRole('button', { name: 'Next note' })).toHaveCount(0);

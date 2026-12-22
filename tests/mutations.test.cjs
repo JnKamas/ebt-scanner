@@ -91,6 +91,10 @@ test('submission accepts both series, all denominations and maximum field length
   for (const serial of ['X00000000002', 'MA0000000002']) {
     for (const denomination of ['5', '10', '20', '50', '100', '200', '500']) {
       const entry = { ...note, serial, denomination, id: 'i'.repeat(100), country: 'c'.repeat(100), city: 'v'.repeat(100), postalCode: 'p'.repeat(50), comment: 'm'.repeat(500) };
+      if (serial.startsWith('MA') && denomination === '500') {
+        assert.equal((await target.POST(request({ notes: [entry] }))).status, 400);
+        continue;
+      }
       assert.equal((await target.POST(request({ notes: [entry] }))).status, 200);
       const sent = target.calls.at(-1);
       assert.equal(sent.serial0, serial);
@@ -102,19 +106,23 @@ test('submission accepts both series, all denominations and maximum field length
       assert.equal(sent.comment0, entry.comment);
     }
   }
-  assert.equal(target.calls.length, 14);
+  assert.equal(target.calls.length, 13);
 });
 
 test('submission accepts 25 unique IDs, rejects 26, and requires every location component to match', async () => {
   const target = api('notes');
-  const batch = Array.from({ length: 25 }, (_, index) => ({ ...note, id: `fixture-${index}` }));
+  const batch = Array.from({ length: 25 }, (_, index) => {
+    const digits = String(index).padStart(10, '0');
+    const sum = [...digits].reduce((a, b) => a + Number(b), 0);
+    return { ...note, id: `fixture-${index}`, serial: 'X' + digits + ((11 - sum % 9) % 9) };
+  });
   assert.equal((await target.POST(request({ notes: batch }))).status, 200);
   assert.equal(target.calls.length, 1);
-  assert.equal(target.calls[0].serial24, note.serial);
+  assert.equal(target.calls[0].serial24, batch[24].serial);
   assert.equal(target.calls[0].serial25, undefined);
-  const invalid = [[], [...batch, { ...note, id: 'fixture-25' }], [note, note]];
+  const invalid = [[], [...batch, { ...note, id: 'fixture-25' }], [note, note], [note, { ...note, id: 'other' }]];
   for (const field of ['country', 'city', 'postalCode']) {
-    invalid.push([note, { ...note, id: 'two', [field]: 'different' }]);
+    invalid.push([note, { ...batch[1], [field]: 'different' }]);
   }
   for (const notes of invalid) {
     assert.equal((await target.POST(request({ notes }))).status, 400);
@@ -130,8 +138,8 @@ test('mixed hit batches send each comment under its own note index', async () =>
   }));
   const notes = [
     { ...note, comment: 'Café & bakery' },
-    { ...note, id: 'hit', comment: 'ATM + deposit' },
-    { ...note, id: 'last', comment: 'Market' },
+    { ...note, id: 'hit', serial: 'X00000000011', comment: 'ATM + deposit' },
+    { ...note, id: 'last', serial: 'X00000000020', comment: 'Market' },
   ];
   const response = await target.POST(request({ notes }));
   assert.equal(response.status, 200);
@@ -325,7 +333,7 @@ test('unconfirmed logout retains the cookie for retry; local-only sign-out is ex
 test('insertion responses normalize numeric strings and mark malformed individual results unknown', async () => {
   for (const status of [null, false, '', [], -1, '0x0']) {
     const target = api('notes', () => ({ note0: { status }, note1: { status: '1', billId: 42 } }));
-    const response = await target.POST(request({ notes: [note, { ...note, id: 'two' }] }));
+    const response = await target.POST(request({ notes: [note, { ...note, id: 'two', serial: 'X00000000011' }] }));
     assert.equal(response.body.results[0].result, null);
     assert.equal(response.body.results[1].result.status, 1);
   }

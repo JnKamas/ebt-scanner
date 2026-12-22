@@ -357,3 +357,29 @@ test('a serial scan with a missing printer code retains its value without queuin
   await page.getByRole('button', { name: /^Queue/ }).click();
   await expect(page.locator('.note-list article')).toHaveCount(1);
 });
+
+test('a failed post-submission cleanup resumes after reload and keeps a shared crop', async ({ page }) => {
+  const notes = [seededNote(0), seededNote(1)].map((entry, i) => ({
+    ...entry, serial: i ? 'X00000000011' : note.serial,
+  }));
+  await start(page, { signedIn: true, notes });
+  await seed(page, 2);
+  await history(page);
+  await expect(page.locator('.note-list .code-photo')).toHaveCount(4);
+  await page.route('**/api/ebt/notes', route => route.fulfill({ json: { results: [
+    { id: notes[0].id, result: { status: 0 } }, { id: notes[1].id, result: { status: 8 } },
+  ] } }));
+  await page.evaluate(() => {
+    const open = indexedDB.open.bind(indexedDB);
+    indexedDB.open = (...args) => {
+      if (args[0] === 'ebt-scan-photos') throw Error('temporary error');
+      return open(...args);
+    };
+  });
+  await page.getByRole('button', { name: 'Submit queue (2)' }).click();
+  await expect(page.getByText('Retry local cleanup')).toBeVisible();
+  await page.reload();
+  await history(page);
+  await expect.poll(() => counts(page)).toEqual({ banknotes: 1, crops: 2 });
+  await expect(page.locator('.note-list .code-photo')).toHaveCount(2);
+});

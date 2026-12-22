@@ -91,3 +91,15 @@ test('scan selection ignores unreadable noise and preserves the first valid comp
   }
   assert.equal(findValidCode([item('x 00000000002')], 'serial').value, 'X00000000002');
 });
+
+test('multiple candidates ignore queued serials, accept identical reads and flag ambiguity', () => {
+  const { selectSerial } = require('./load-ts.cjs')('app/lib/banknote-scan.ts');
+  const old = item('X00000000002'), fresh = item('X00000000011', 85);
+  const queued = new Set([old.text]);
+  for (const items of [[old, fresh], [fresh, old], [fresh, fresh]]) {
+    assert.equal(selectSerial(items, queued).match.value, fresh.text);
+  }
+  assert.equal(selectSerial([old, fresh], new Set()).reason, 'multiple');
+  assert.equal(selectSerial([old], queued).reason, 'queued');
+  assert.equal(selectSerial([old, item('X00000', 80), item('000011', 135)], queued).match.value, fresh.text);
+});

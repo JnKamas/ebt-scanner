@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { denominations, type Note } from "../lib/note-validation";
-import { readScanNoteCard, ScanNoteCard, ScanPhoto } from "../lib/scan-photos";
+import { readScanNoteCard, ScanPhoto } from "../lib/scan-photos";
 import type { ScanTarget } from "../lib/banknote-scan";
 import BanknoteFlag from "./banknote-flag";
 import LocationFlag from "./location-flag";
@@ -14,17 +14,20 @@ function CodePhoto({ photo }: { photo: ScanPhoto }) {
   </svg>;
 }
 
-export default function BanknotePhotoCard({ note, status, saved, photos: providedPhotos, onChange }: { note: Note; status?: string; saved?: ScanNoteCard; photos?: Partial<Record<ScanTarget, ScanPhoto>>; onChange?: (note: Note) => void }) {
+export default function BanknotePhotoCard({ note, status, photos: providedPhotos, onChange }: { note: Note; status?: string; photos?: Partial<Record<ScanTarget, ScanPhoto>>; onChange?: (note: Note) => void }) {
   const [loadedPhotos, setPhotos] = useState<Partial<Record<ScanTarget, ScanPhoto>>>({});
   const photos = providedPhotos ?? loadedPhotos;
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     if (providedPhotos) return;
-    const refresh = () => setRevision((value) => value + 1);
+    const refresh = (event: Event) => {
+      if (event instanceof CustomEvent && event.detail !== note.id) return;
+      setRevision(value => value + 1);
+    };
     window.addEventListener("ebt-scan-photos-changed", refresh);
     return () => window.removeEventListener("ebt-scan-photos-changed", refresh);
-  }, []);
+  }, [note.id, providedPhotos]);
   useEffect(() => {
     if (providedPhotos) return;
     let cancelled = false;

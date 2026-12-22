@@ -80,7 +80,7 @@ export default function DevelopDemo({ version }: { version: string }) {
       <div className="queue-total"><div><span>{queued.length}</span><small>notes queued</small></div><div><span>{submitted}</span><small>notes submitted</small></div></div>
       <div className="queue-submit"><button className="submit" disabled={!queued.length || Boolean(editing)} onClick={() => submit()}>Submit queue ({Math.min(queued.length, 25)})</button></div>
       {message && <p className="notice" role="status">{message}</p>}
-      <SubmissionReceipts receipts={receipts} exampleJourneys={{ "1": journey }} />
+      <SubmissionReceipts username="Demo scanner" receipts={receipts} exampleJourneys={{ "1": journey }} />
       <BanknoteQueueList notes={queued} uncertainIds={[]} isSubmitting={false} editingNote={editing} onEdit={(note) => setEditing({ ...note })} onEditingChange={setEditing} onCancelEdit={() => setEditing(null)}
         onSaveEdit={(note) => { const errors = noteErrors(note); if (errors.length) return errors.join(" "); setRecords((current) => current.map((record) => record.card.id === note.id ? { ...record, card: { ...record.card, ...note } } : record)); setEditing(null); return ""; }}
         onRemove={(id) => { setRecords((current) => current.filter((record) => record.card.id !== id)); if (editing?.id === id) setEditing(null); }}

@@ -88,7 +88,7 @@ export function clearScanPhotos() {
   });
 }
 
-async function changePhotoCards(change: (transaction: IDBTransaction) => void, notify = true): Promise<void> {
+async function changePhotoCards(change: (transaction: IDBTransaction) => void, notify: boolean | string = true): Promise<void> {
   const db = await openPhotos();
   try {
     await new Promise<void>((resolve, reject) => {
@@ -99,7 +99,8 @@ async function changePhotoCards(change: (transaction: IDBTransaction) => void, n
       change(transaction);
     });
   } finally { db.close(); }
-  if (notify) window.dispatchEvent(new Event("ebt-scan-photos-changed"));
+  if (notify) window.dispatchEvent(typeof notify === "string"
+    ? new CustomEvent("ebt-scan-photos-changed", { detail: notify }) : new Event("ebt-scan-photos-changed"));
 }
 
 export async function saveScanNoteCard(note: Note, photos: Partial<Record<ScanTarget, ScanPhoto>>) {
@@ -115,7 +116,7 @@ export async function saveScanNoteCard(note: Note, photos: Partial<Record<ScanTa
         printerPhotoId: crops.printerCode?.id ?? previous?.printerPhotoId,
         serialPhotoId: crops.serial?.id ?? previous?.serialPhotoId });
     };
-  });
+  }, note.id);
 }
 
 export async function readScanNoteCard(id: string): Promise<{ card?: ScanNoteCard; photos: Partial<Record<ScanTarget, ScanPhoto>> }> {
@@ -171,7 +172,7 @@ export function deleteScanNoteCard(id: string) {
 }
 
 export function deleteScanNoteCards(ids: ReadonlySet<string>) {
-  return deleteMatchingCards((card) => ids.has(card.id));
+  return deleteMatchingCards((card) => ids.has(card.id), false);
 }
 
 // Retire submitted history saved by earlier versions as well.

@@ -5,8 +5,8 @@ export type Receipt = { id: string; serial: string; denomination: string; result
 export type EbtProfile = {
   user_name: string; join_date: string; total_notes: number; total_hits: number;
 };
-export type JourneyStep = { step_id: number; timestamp: string; user_name: string; location_name: string; country_name: string; comment: string; hit_km: number; hit_days: number };
-export type EbtJourney = { steps: JourneyStep[]; total_km: number; total_days: number; img_url_europe: string | null; img_url_world: string | null };
+export type JourneyStep = { step_id: number; timestamp: string; user_name: string; location_name: string; country_name: string; comment: string; hit_km: number | null; hit_days: number | null };
+export type EbtJourney = { steps: JourneyStep[]; total_km: number | null; total_days: number | null; img_url_europe: string | null; img_url_world: string | null };
 
 // API list responses may be JSON arrays or objects keyed by a numeric ID.
 export function rows(value: unknown): Record<string, unknown>[] {

@@ -17,7 +17,7 @@ Contact: [support@eurocoins.cc](mailto:support@eurocoins.cc)
 2. Turn the note over when prompted. The serial scan starts automatically in the same camera view. Tap another denomination whenever you need to change it.
 3. When both codes and the denomination are valid, the banknote goes to Queue and the scanner starts the next one. Both captures stay visible until the next printer code is read. Close the camera to stop scanning.
    Choose **Enter codes manually** or **Edit codes** to type either code. Complete any missing details before queuing the banknote.
-4. Sign in through Profile when you want to submit to EBT.
+4. Sign in through Profile when you want to submit to EBT. If you have several locations, choose which location to submit. Check uncertain entries on EBT before allowing a retry.
 
 Each scan runs for up to 15 seconds and stops when it finds a valid code.
 You can edit either field or enter everything manually. Settings lets you choose
@@ -42,7 +42,9 @@ Scanning does not require sign-in.
 Signing in sends your email and password through the app's server on Vercel to
 EBT over HTTPS. The app does not save your password. An HttpOnly cookie holds
 your EBT session; **Remember me** optionally keeps it for up to 30 days.
-Submitting sends the selected notes to EBT. **Use my location** sends rounded
+If saving fails, keep the page open and retry saving the queue. A recovery JSON download contains the local notes, draft and pending IDs. Keep this private. It excludes photos and account credentials.
+
+Submitting sends the selected notes to EBT. While signed in, postcode and comment suggestions use the location entered on the form. **Use my location** sends rounded
 coordinates to Photon for an address lookup.
 
 The app's **About & privacy** page explains this in detail and links to the

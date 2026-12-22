@@ -14,7 +14,7 @@ function textBox({ poly }: PaddleItem): ScanBox {
   return { x0: Math.min(...x), y0: Math.min(...y), x1: Math.max(...x), y1: Math.max(...y) };
 }
 
-export function findValidCode(items: PaddleItem[], target: ScanTarget): ScanMatch | null {
+function* candidates(items: PaddleItem[], target: ScanTarget): Generator<ScanMatch> {
   const readable = items.filter((item) => item.score >= minimumOcrConfidence && item.poly.length > 0)
     .map((item) => ({ ...item, box: textBox(item) }));
   const matchFrom = (group: typeof readable): ScanMatch | null => {
@@ -27,7 +27,7 @@ export function findValidCode(items: PaddleItem[], target: ScanTarget): ScanMatc
   };
   for (const item of readable) {
     const match = matchFrom([item]);
-    if (match) return match;
+    if (match) yield match;
   }
 
   // Join nearby groups on the same baseline, retaining each original OCR box.
@@ -48,8 +48,22 @@ export function findValidCode(items: PaddleItem[], target: ScanTarget): ScanMatc
       if (!sameLine || !closeEnough) break;
       group.push(next);
       const match = matchFrom(group);
-      if (match) return match;
+      if (match) yield match;
     }
   }
-  return null;
+}
+
+export function findValidCode(items: PaddleItem[], target: ScanTarget): ScanMatch | null {
+  return candidates(items, target).next().value ?? null;
+}
+
+export function selectSerial(items: PaddleItem[], queued: ReadonlySet<string>) {
+  let selected: ScanMatch | null = null;
+  let duplicate = false;
+  for (const match of candidates(items, "serial")) {
+    if (queued.has(match.value)) { duplicate = true; continue; }
+    if (selected && selected.value !== match.value) return { match: null, reason: "multiple" as const };
+    selected ??= match;
+  }
+  return { match: selected, reason: !selected && duplicate ? "queued" as const : null };
 }

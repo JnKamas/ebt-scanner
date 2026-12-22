@@ -21,7 +21,7 @@ export async function POST(request: NextRequest) {
   if (blocked) return blocked;
   const session = request.cookies.get(SESSION_COOKIE)?.value;
   if (!session) return noStoreJson({ error: "Sign in to EBT before submitting notes." }, { status: 401 });
-  if (!sessionBindingConfigured()) return noStoreJson({ error: "Submission is temporarily unavailable. Your notes remain queued; please try again later." }, { status: 503 });
+  if (!sessionBindingConfigured()) return noStoreJson({ outcome: "not_sent", error: "Submission is temporarily unavailable. Your notes remain queued; please try again later." }, { status: 503 });
 
   let payload: { notes?: unknown };
   try {
@@ -35,6 +35,7 @@ export async function POST(request: NextRequest) {
 
   const notes = payload.notes;
   if (new Set(notes.map((note) => note.id)).size !== notes.length) return noStoreJson({ error: "Each queued note needs a unique ID." }, { status: 400 });
+  if (new Set(notes.map(note => note.serial)).size !== notes.length) return noStoreJson({ error: "Review duplicate serial numbers before submitting." }, { status: 400 });
   const location = notes[0];
   if (!notes.every((note) => sameLocation(note, location))) {
     return noStoreJson({ error: "EBT accepts one location per batch. Submit notes from each location separately." }, { status: 400 });

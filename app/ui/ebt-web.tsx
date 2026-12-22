@@ -3,19 +3,20 @@
 import { FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import AppInformation from "./app-information";
-import { EntryLocationFields, PersonalProfile, SubmissionReceipts } from "./ebt-account-tools";
-import { EbtAccount, Receipt, SubmissionResult, submissionStatus } from "../lib/ebt";
+import { AccountExpiry, EntryLocationFields, PersonalProfile, SubmissionReceipts } from "./ebt-account-tools";
+import { knownNoInsertion, matchResults } from "../lib/submission";
+import { EbtAccount, Receipt, submissionStatus } from "../lib/ebt";
 import BanknoteFlag from "./banknote-flag";
 import CountryFlag from "./country-flag";
 import BanknoteQueueList from "./banknote-queue-list";
-import { saveScanNoteCard, deleteScanNoteCard, deleteScanNoteCards, ScanPhoto } from "../lib/scan-photos";
+import { saveScanNoteCard, deleteScanNoteCards, ScanPhoto } from "../lib/scan-photos";
 import { cropScanPhoto } from "../lib/scan-photo-crop";
 import { locateAddress, locationPermissionMessage } from "../lib/location";
-import { findValidCode, minimumOcrConfidence, ScanTarget } from "../lib/banknote-scan";
+import { findValidCode, minimumOcrConfidence, ScanTarget, selectSerial } from "../lib/banknote-scan";
 import type { createOcrWorker } from "../lib/ocr-client";
-import { submissionBatch } from "../lib/note-queue";
-import { blankDraft, clean, denominations, isCodeValid, isSerialValid, noteErrors, Note } from "../lib/note-validation";
-import { LocalSnapshot, readLocalState, writeLocalState, writePendingSubmission } from "../lib/local-state";
+import { locationKey, submissionBatch } from "../lib/note-queue";
+import { blankDraft, clean, commentError, duplicateSerial, denominations, isCodeValid, isSerialValid, noteErrors, Note } from "../lib/note-validation";
+import { finishPhotoCleanup, LocalSnapshot, Pending, readLocalState, removeSavedRows, sameRow, writeLocalState, writePendingSubmission } from "../lib/local-state";
 
 type Tab = "entry" | "queue" | "profile" | "settings";
 type CameraPreference = { deviceId: string };
@@ -75,7 +76,13 @@ export default function EbtScanner({ version }: { version: string }) {
   const [storageError, setStorageError] = useState("");
   const storageBlockedRef = useRef(false);
   const savedRef = useRef<LocalSnapshot>({ notes: [], draft: blankDraft() });
-  const [uncertainIds, setUncertainIds] = useState<string[]>([]);
+  const [pending, setPending] = useState<Pending>({ attempt: "", pendingIds: [] });
+  const uncertainIds = pending.pendingIds;
+  const [reviewAttempt, setReviewAttempt] = useState("");
+  const [blocked, setBlocked] = useState(false);
+  const [cleanupNeeded, setCleanupNeeded] = useState(false);
+  const [selectedLocation, setSelectedLocation] = useState("");
+  const editingOriginal = useRef<Note | null>(null);
   const [account, setAccount] = useState<EbtAccount | null>(null);
   const [accountSessionKey, setAccountSessionKey] = useState("");
   const [receipts, setReceipts] = useState<Receipt[]>([]);
@@ -122,7 +129,7 @@ export default function EbtScanner({ version }: { version: string }) {
   const [latestPhotos, setLatestPhotos] = useState<CapturePhotos>({});
   const latestPhotosRef = useRef<CapturePhotos>({});
   const [previousScan, setPreviousScan] = useState<PreviousScan | null>(null);
-  const [unsavedCards, setUnsavedCards] = useState<Array<{ note: Note; photos: Partial<Record<ScanTarget, ScanPhoto>>; submitted: boolean }>>([]);
+  const [unsavedCards, setUnsavedCards] = useState<Array<{ note: Note; photos: CapturePhotos }>>([]);
   const pendingCardCropsRef = useRef<Record<string, Partial<Record<ScanTarget, ScanPhoto>>>>({});
   const photoWritesRef = useRef<Promise<void>>(Promise.resolve());
   const [reusePrinterCode, setReusePrinterCode] = useState(false);
@@ -150,7 +157,9 @@ export default function EbtScanner({ version }: { version: string }) {
   const ocrLoadingRef = useRef<Promise<PaddleEngine> | null>(null);
   const cameraActiveRef = useRef(false);
   const targetRef = useRef<ScanTarget>("printerCode");
-  const readingFrameRef = useRef(false);
+  const readingFrameRef = useRef<number | null>(null);
+  const predictingRef = useRef<number | null>(null);
+  const cameraDialog = useRef<HTMLDialogElement>(null);
   const scanTimeoutRef = useRef<number | null>(null);
   const reviewAfterPrinterRef = useRef(false);
   const previousPrinterInFrameRef = useRef<string | null>(null);
@@ -216,16 +225,16 @@ export default function EbtScanner({ version }: { version: string }) {
   useEffect(() => {
     try {
       const saved = readLocalState(window.localStorage);
-      savedRef.current = { notes: saved.notes, draft: saved.draft };
-      carriedPrinterCodeRef.current = Boolean(saved.draft.printerCode && !saved.draft.serial);
+      const inherited = Boolean(saved.inherited && readPreference("ebt-web-reuse-printer-code") === "true");
+      savedRef.current = { notes: saved.notes, draft: saved.draft, inherited };
+      carriedPrinterCodeRef.current = inherited;
+      notesRef.current = saved.notes;
       setNotes(saved.notes);
-      setUncertainIds(saved.pendingIds);
-      updateDraft(() => saved.draft);
-      storageBlockedRef.current = Boolean(saved.error);
-      setStorageError(saved.error);
+      setPending({ attempt: saved.attempt, pendingIds: saved.pendingIds });
+      updateDraft(() => saved.inherited && !inherited ? { ...saved.draft, printerCode: "" } : saved.draft);
+      markStorage(saved.error);
     } catch {
-      storageBlockedRef.current = true;
-      setStorageError("Browser storage is unavailable. Your notes cannot be saved; keep this page open.");
+      markStorage("Browser storage is unavailable. Your notes cannot be saved. Keep this page open.");
     }
     setStorageReady(true);
     if ("serviceWorker" in navigator) {
@@ -239,20 +248,66 @@ export default function EbtScanner({ version }: { version: string }) {
     void window.caches?.keys().then((keys) => Promise.all(keys.filter((key) => key.startsWith("ebt-web-")).map((key) => window.caches.delete(key)))).catch(() => undefined);
   }, [updateDraft]);
 
+  function markStorage(error: string) {
+    storageBlockedRef.current = Boolean(error);
+    setBlocked(Boolean(error));
+    setStorageError(error);
+  }
+
+  function saveLatest() {
+    const next = { notes: notesRef.current, draft: draftRef.current, inherited: carriedPrinterCodeRef.current };
+    const error = writeLocalState(window.localStorage, next.notes, next.draft, savedRef.current, next.inherited);
+    if (!error) savedRef.current = next;
+    else {
+      // The queue and draft are separate localStorage writes. A draft error
+      // must not make our own successful queue write look like a tab conflict.
+      const saved = readLocalState(window.localStorage);
+      if (!saved.error && JSON.stringify(saved.notes) === JSON.stringify(next.notes)) {
+        savedRef.current = { ...savedRef.current, notes: next.notes };
+      }
+    }
+    markStorage(error);
+  }
+
+  function retryQueueSave() {
+    void navigator.locks.request("ebt-web-local-state", saveLatest)
+      .catch(() => markStorage("Saving failed. Keep this tab open and export your unsaved notes."));
+  }
+
+  function exportRecovery() {
+    const data = { notes: notesRef.current, draft: draftRef.current, pendingIds: uncertainIds };
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+    link.download = "ebt-queue-recovery.json";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  }
+
   useEffect(() => {
     if (!storageReady || storageBlockedRef.current) return;
     void navigator.locks.request("ebt-web-local-state", () => {
-      if (storageBlockedRef.current) return;
-      // A newer local render or storage event can supersede a waiting save.
-      if (notes !== notesRef.current || draft !== draftRef.current) return;
-      try {
-        const error = writeLocalState(window.localStorage, notes, draft, savedRef.current);
-        if (error) storageBlockedRef.current = true;
-        else savedRef.current = { notes, draft };
-        setStorageError(error);
-      } catch { setStorageError("Browser storage is unavailable. Your notes cannot be saved; keep this page open."); }
-    });
+      if (!storageBlockedRef.current && notes === notesRef.current && draft === draftRef.current) saveLatest();
+    }).catch(() => markStorage("Browser storage is unavailable. Keep this page open."));
   }, [notes, draft, storageReady]);
+
+  // A marker can outlive a closed tab. Wait for the sending tab to release
+  // its lock before treating a surviving attempt as an unknown outcome.
+  useEffect(() => {
+    if (!pending.attempt) return;
+    let active = true;
+    void navigator.locks.request("ebt-web-submission", () => {
+      if (!active) return;
+      const saved = readLocalState(window.localStorage);
+      if (saved.error) { markStorage(saved.error); return; }
+      if (saved.attempt === pending.attempt) setReviewAttempt(saved.attempt);
+      else setPending({ attempt: saved.attempt, pendingIds: saved.pendingIds });
+    }).catch(() => markStorage("Cannot read the submission status. Keep this tab open."));
+    return () => { active = false; };
+  }, [pending.attempt]);
+
+  useEffect(() => {
+    if (storageReady && !storageBlockedRef.current) void retryPhotoCleanup();
+  }, [storageReady]);
 
   useEffect(() => {
     function syncQueue(event: StorageEvent) {
@@ -266,13 +321,12 @@ export default function EbtScanner({ version }: { version: string }) {
       }
       if (event.key !== "ebt-web-queue" && event.key !== "ebt-web-pending-submission" && event.key !== null) return;
       const saved = readLocalState(window.localStorage);
-      if (saved.error) { storageBlockedRef.current = true; setStorageError(saved.error); return; }
-      setUncertainIds(saved.pendingIds);
+      if (saved.error) { markStorage(saved.error); return; }
+      setPending({ attempt: saved.attempt, pendingIds: saved.pendingIds });
       if (JSON.stringify(notesRef.current) === JSON.stringify(savedRef.current.notes)) {
         savedRef.current = { ...savedRef.current, notes: saved.notes };
         notesRef.current = saved.notes;
         setNotes(saved.notes);
-        setEditingNote(null);
       }
     }
     window.addEventListener("storage", syncQueue);
@@ -368,7 +422,18 @@ export default function EbtScanner({ version }: { version: string }) {
   const denominationOk = denominations.includes(draft.denomination);
   const scanLocationOk = hasScanLocation(draft);
   const canScan = storageReady && scanLocationOk && ocrStatus !== "loading" && !isScanning && !cameraPending;
-  const batch = useMemo(() => submissionBatch(notes), [notes]);
+  const locations = useMemo(() => {
+    const groups = new Map<string, Note[]>();
+    for (const note of notes) {
+      const key = locationKey(note);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(note);
+    }
+    return groups;
+  }, [notes]);
+  const batch = useMemo(() => submissionBatch(notes, selectedLocation), [notes, selectedLocation]);
+  const batchValue = batch.reduce((sum, note) => sum + Number(note.denomination), 0);
+  const unsavedCount = blocked ? notes.filter(note => !sameRow(note, savedRef.current.notes.find(saved => saved.id === note.id))).length : 0;
   const total = useMemo(() => notes.reduce((sum, note) => sum + Number(note.denomination), 0), [notes]);
   const notesPerHit = account && Number(account.totalhits) > 0 ? (Number(account.totalbills) / Number(account.totalhits)).toFixed(1) : "—";
 
@@ -382,11 +447,21 @@ export default function EbtScanner({ version }: { version: string }) {
     setLatestPhotos(photos);
   }
 
+  function toggleReuse(enabled: boolean) {
+    setReusePrinterCode(enabled);
+    if (!enabled && carriedPrinterCodeRef.current) {
+      update("printerCode", "");
+      const { serial } = latestPhotosRef.current;
+      updateLatestPhotos(serial ? { serial } : {});
+      setPreviousScan(null);
+    }
+  }
+
   function chooseDenomination(value: string) {
     if (value === draftRef.current.denomination) return;
     setScanMessage("");
     // A code inherited from the previous banknote cannot be reused across denominations.
-    const clearPrinter = reusePrinterCode && carriedPrinterCodeRef.current;
+    const clearPrinter = carriedPrinterCodeRef.current;
     updateDraft((current) => ({ ...current, denomination: value, printerCode: clearPrinter ? "" : current.printerCode }));
     if (!clearPrinter) return;
     carriedPrinterCodeRef.current = false;
@@ -507,10 +582,22 @@ export default function EbtScanner({ version }: { version: string }) {
 
   function saveScannerComment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (scannerComment === null) return;
+    if (scannerComment === null || commentError(scannerComment)) return;
     update("comment", scannerComment);
     event.currentTarget.closest("dialog")?.close();
   }
+
+  useEffect(() => {
+    const dialog = cameraDialog.current;
+    if (!cameraOpen || !dialog) return;
+    const opener = document.activeElement instanceof HTMLButtonElement ? document.activeElement
+      : document.querySelector(".entry-scan");
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [cameraOpen]);
 
   function closeScanner() {
     stopCamera();
@@ -525,6 +612,14 @@ export default function EbtScanner({ version }: { version: string }) {
     setEditingCodes(true);
     setReviewingNote(true);
     setScanMessage(message);
+  }
+
+  function restartRecognition() {
+    predictingRef.current = null;
+    void ocrRef.current?.dispose();
+    ocrRef.current = null;
+    ocrLoadingRef.current = null;
+    void getOcr().catch(() => undefined);
   }
 
   async function getOcr() {
@@ -586,16 +681,31 @@ export default function EbtScanner({ version }: { version: string }) {
     photoWritesRef.current = photoWritesRef.current.then(action);
   }
 
-  async function storePhotoCard(note: Note, photos: Partial<Record<ScanTarget, ScanPhoto>>, submitted = false) {
+  async function storePhotoCard(note: Note, photos: CapturePhotos) {
     const pairedPhotos = { ...pendingCardCropsRef.current[note.id], ...photos };
     pendingCardCropsRef.current[note.id] = pairedPhotos;
     try {
-      if (submitted) await deleteScanNoteCard(note.id);
-      else await saveScanNoteCard(note, pairedPhotos);
+      await navigator.locks.request("ebt-web-local-state", async () => {
+        const current = notesRef.current.find(row => row.id === note.id);
+        if (!current) return;
+        const saved = readLocalState(window.localStorage);
+        // A tab may have removed the card while this write was waiting.
+        if (savedRef.current.notes.some(row => row.id === note.id) && !saved.notes.some(row => row.id === note.id)) return;
+        await saveScanNoteCard(current, pairedPhotos);
+      });
       delete pendingCardCropsRef.current[note.id];
-      setUnsavedCards((current) => current.filter((item) => item.note.id !== note.id));
+      setUnsavedCards(current => current.filter(item => item.note.id !== note.id));
     } catch {
-      setUnsavedCards((current) => [...current.filter((item) => item.note.id !== note.id), { note, photos: pairedPhotos, submitted }]);
+      setUnsavedCards(current => [...current.filter(item => item.note.id !== note.id), { note, photos: pairedPhotos }]);
+    }
+  }
+
+  async function retryPhotoCleanup() {
+    try {
+      await navigator.locks.request("ebt-web-local-state", () => finishPhotoCleanup(window.localStorage, deleteScanNoteCards));
+      setCleanupNeeded(false);
+    } catch {
+      setCleanupNeeded(true);
     }
   }
 
@@ -629,11 +739,11 @@ export default function EbtScanner({ version }: { version: string }) {
     }, 50);
     const target = targetRef.current;
     const video = videoRef.current;
-    if (editingCommentRef.current || readingFrameRef.current || !video?.videoWidth || video.srcObject !== streamRef.current) {
+    if (editingCommentRef.current || readingFrameRef.current === request || !video?.videoWidth || video.srcObject !== streamRef.current) {
       scheduleFrame();
       return;
     }
-    readingFrameRef.current = true;
+    readingFrameRef.current = request;
     try {
       const canvas = document.createElement("canvas");
       const sourceWidth = video.videoWidth;
@@ -667,29 +777,40 @@ export default function EbtScanner({ version }: { version: string }) {
       // The SDK defaults to a minimum-side limit, which enlarges narrow guide
       // crops toward 4000px. Cap the longest side instead; keep native pixels
       // for recognition and the saved code crop.
+      predictingRef.current = request;
       const [result] = await ocr.predict(pixels, { textDetLimitSideLen: 1280, textDetLimitType: "max", textRecScoreThresh: 0 });
-      const match = findValidCode(result?.items ?? [], target);
-      if (target === "printerCode" && previousPrinterInFrameRef.current && cameraActiveRef.current && request === cameraRequestRef.current && target === targetRef.current) {
+      if (predictingRef.current === request) predictingRef.current = null;
+      if (!cameraActiveRef.current || request !== cameraRequestRef.current || target !== targetRef.current || editingCommentRef.current) return;
+      const items = result?.items ?? [];
+      const serial = target === "serial" ? selectSerial(items, new Set(notesRef.current.map(note => clean(note.serial)))) : null;
+      if (serial?.reason) {
+        setCameraHint(serial.reason === "queued" ? queuedSerialHint : "More than one serial number found. Centre just one banknote.");
+        return;
+      }
+      const match = serial ? serial.match : findValidCode(items, "printerCode");
+      if (target === "printerCode" && previousPrinterInFrameRef.current) {
         // If a printer-code rescan completed the previous note, wait for that
         // code to leave the view or for a different code before starting the next.
         if (match?.value === previousPrinterInFrameRef.current) return;
         previousPrinterInFrameRef.current = null;
       }
-      if (match && !editingCommentRef.current && cameraActiveRef.current && request === cameraRequestRef.current && target === targetRef.current) {
-        if (target === "serial" && notesRef.current.some((note) => note.serial === match.value)) {
-          setCameraHint(queuedSerialHint);
-          return;
-        }
+      if (match) {
         const crop = cropScanPhoto(canvas, canvas.width, canvas.height, match);
         finishLiveScan(target, crop);
         return;
       }
     } catch {
-      if (cameraActiveRef.current && request === cameraRequestRef.current && target === targetRef.current) {
-        setCameraHint((current) => current === queuedSerialHint ? current : "Could not read that view. Try more light or move closer.");
+      if (predictingRef.current === request) {
+        predictingRef.current = null;
+        if (cameraActiveRef.current && request === cameraRequestRef.current) {
+          restartRecognition();
+          enterCodesManually("Text recognition stopped responding. Enter codes manually or try scanning again.");
+        }
+      } else if (cameraActiveRef.current && request === cameraRequestRef.current && target === targetRef.current) {
+        setCameraHint(current => current === queuedSerialHint ? current : "Could not read that view. Try more light or move closer.");
       }
     } finally {
-      readingFrameRef.current = false;
+      if (readingFrameRef.current === request) readingFrameRef.current = null;
       if (cameraActiveRef.current && request === cameraRequestRef.current) scheduleFrame();
     }
   }
@@ -700,8 +821,11 @@ export default function EbtScanner({ version }: { version: string }) {
       setMessage(scanLocationHint);
       return;
     }
-    if (!previewOnly && !ocrRef.current) {
-      enterCodesManually(ocrStatus === "error" ? "Text recognition could not start. Enter the codes manually or try the scanner again." : "Text recognition is still preparing. You can enter the codes manually.");
+    // A previous prediction can remain pending for 30 seconds. Never spend a
+    // fresh scan's 15 seconds waiting for work from a closed camera.
+    if (!previewOnly && predictingRef.current !== null) restartRecognition();
+    if (!previewOnly && !ocrRef.current && ocrStatus === "error") {
+      enterCodesManually("Text recognition could not start. Enter codes manually or retry preparation.");
       return;
     }
     targetRef.current = target;
@@ -724,6 +848,14 @@ export default function EbtScanner({ version }: { version: string }) {
     const deviceId = testDeviceId ?? cameraPreferences[target].deviceId;
     if (previewOnly) setTestCameraId(deviceId);
     try {
+      if (!previewOnly && !ocrRef.current) {
+        try { await getOcr(); }
+        catch {
+          if (request === cameraRequestRef.current) enterCodesManually("Text recognition could not restart. Enter the codes manually.");
+          return;
+        }
+        if (request !== cameraRequestRef.current) return;
+      }
       const constraints = (id: string): MediaStreamConstraints => ({ video: {
         ...(id ? { deviceId: { exact: id } } : { facingMode: { ideal: "environment" } }),
         width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 },
@@ -804,6 +936,7 @@ export default function EbtScanner({ version }: { version: string }) {
   function addNote(keepVisible: boolean) {
     const currentDraft = draftRef.current;
     const errors = noteErrors(currentDraft);
+    if (duplicateSerial(notesRef.current, currentDraft.serial)) errors.push(queuedSerialHint);
     if (errors.length) {
       setScanMessage(errors.join(" "));
       return false;
@@ -825,62 +958,64 @@ export default function EbtScanner({ version }: { version: string }) {
   }
 
   function saveQueuedNote(note: Note): string {
+    if (uncertainIds.includes(note.id)) return "Check the pending submission before editing this note.";
+    if (!sameRow(editingOriginal.current ?? undefined, notesRef.current.find(row => row.id === note.id))) {
+      return "This banknote changed in another tab. Copy your edits before cancelling and reopening it.";
+    }
+    if (duplicateSerial(notesRef.current, note.serial, note.id)) return queuedSerialHint;
     const errors = noteErrors(note);
     if (errors.length) return errors.join(" ");
     if (!notesRef.current.some((queued) => queued.id === note.id)) return "This banknote is no longer queued. Cancel editing and review the list.";
     const updated = { ...note, serial: clean(note.serial), printerCode: clean(note.printerCode) };
-    setNotes((current) => current.map((queued) => queued.id === updated.id ? updated : queued));
+    notesRef.current = notesRef.current.map(queued => queued.id === updated.id ? updated : queued);
+    setNotes(notesRef.current);
     queuePhotoWrite(() => storePhotoCard(updated, {}));
     setEditingNote(null);
     setMessage("Banknote updated.");
     return "";
   }
 
-  function removeNote(id: string) {
-    setNotes((current) => current.filter((note) => note.id !== id));
+  async function removeRows(rows: Note[], attempt?: string) {
+    const ids = new Set(rows.map(row => row.id));
+    await navigator.locks.request("ebt-web-local-state", () => {
+      if (rows.some(row => !sameRow(row, notesRef.current.find(note => note.id === row.id)))) {
+        throw new Error("A banknote changed while waiting. Review the saved queue.");
+      }
+      const cleanQueue = JSON.stringify(notesRef.current) === JSON.stringify(savedRef.current.notes);
+      const remaining = removeSavedRows(window.localStorage, rows, attempt);
+      // Do not discard new scans that have not yet made it to disk.
+      savedRef.current = { ...savedRef.current, notes: cleanQueue ? remaining : savedRef.current.notes.filter(note => !ids.has(note.id)) };
+      notesRef.current = cleanQueue ? remaining : notesRef.current.filter(note => !ids.has(note.id));
+      for (const id of ids) delete pendingCardCropsRef.current[id];
+      setUnsavedCards(current => current.filter(item => !ids.has(item.note.id)));
+      setEditingNote(current => current && ids.has(current.id) ? null : current);
+      setNotes(notesRef.current);
+    });
+    await retryPhotoCleanup();
+  }
+
+  async function removeNote(note: Note) {
+    if (storageBlockedRef.current) return;
+    try { await removeRows([note]); }
+    catch { setMessage("The saved queue could not be updated. Check storage and pending submissions before retrying."); }
   }
 
   async function clearLocalQueue() {
     const cleared = notesRef.current;
-    if (!cleared.length || isSubmitting || storageBlockedRef.current) return;
+    if (!cleared.length || isSubmitting || storageBlockedRef.current || pending.attempt) return;
     if (!window.confirm(`Clear ${cleared.length} queued note${cleared.length === 1 ? "" : "s"} and their saved code crops from this browser? This cannot be undone.`)) return;
-    const ids = new Set(cleared.map(note => note.id));
-
     try {
       await navigator.locks.request("ebt-web-submission", { ifAvailable: true }, async lock => {
         if (!lock) { setMessage("Another tab is submitting notes. Wait for it to finish before clearing the queue."); return; }
-        const error = await navigator.locks.request("ebt-web-local-state", () => {
-          const remaining = notesRef.current.filter(note => !ids.has(note.id));
-          const draft = savedRef.current.draft;
-          const error = writeLocalState(window.localStorage, remaining, draft, savedRef.current);
-          if (!error) {
-            savedRef.current = { notes: remaining, draft };
-            notesRef.current = remaining;
-            setNotes(remaining);
-            setEditingNote(null);
-          }
-          return error;
-        });
-        if (error) { setStorageError(error); return; }
-
-        queuePhotoWrite(async () => {
-          try {
-            await deleteScanNoteCards(ids);
-            for (const id of ids) delete pendingCardCropsRef.current[id];
-            setUnsavedCards(current => current.filter(item => !ids.has(item.note.id)));
-            setMessage("Local queue cleared.");
-          } catch {
-            setUnsavedCards(current => [...current.filter(item => !ids.has(item.note.id)), ...cleared.map(note => ({ note, photos: {}, submitted: true }))]);
-            setMessage("Local queue cleared. Saved code crops still need local cleanup.");
-          }
-        });
-        await photoWritesRef.current;
+        await removeRows(cleared);
+        setMessage("Local queue cleared.");
       });
-    } catch { setStorageError("Browser storage is unavailable. The local queue could not be cleared."); }
+    } catch { setMessage("The local queue could not be cleared. Review the saved notes and retry."); }
   }
 
   function applyEbtDefaults(ebtAccount: EbtAccount) {
-    updateDraft((current) => ({ ...current, country: current.country || ebtAccount.my_country || "", city: current.city || ebtAccount.my_city || "", postalCode: current.postalCode || ebtAccount.my_zip || "" }));
+    updateDraft(current => current.country.trim() || current.city.trim() || current.postalCode.trim() ? current
+      : { ...current, country: ebtAccount.my_country || "", city: ebtAccount.my_city || "", postalCode: ebtAccount.my_zip || "" });
   }
 
   async function login(event: FormEvent<HTMLFormElement>) {
@@ -888,6 +1023,7 @@ export default function EbtScanner({ version }: { version: string }) {
     if (isLoggingIn) return;
     accountRequestRef.current += 1;
     setIsLoggingIn(true);
+    setReceipts([]);
     setMessage("");
     try {
       const response = await fetch("/api/ebt/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password, rememberMe }) });
@@ -914,6 +1050,7 @@ export default function EbtScanner({ version }: { version: string }) {
     if (isLoggingOut) return;
     accountRequestRef.current += 1;
     setIsLoggingOut(true);
+    setMessages(current => ({ ...current, queue: "" }));
     try {
       const response = await fetch("/api/ebt/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ localOnly }) });
       if (!response.ok) throw new Error("Sign-out failed");
@@ -933,82 +1070,118 @@ export default function EbtScanner({ version }: { version: string }) {
     } finally { setIsLoggingOut(false); }
   }
 
-  function savePendingSubmission(ids: string[]) {
-    let error: string;
-    try { error = writePendingSubmission(window.localStorage, ids); }
-    catch { error = "Browser storage is unavailable. Keep this page open and retry after freeing storage."; }
+  const sessionGeneration = accountRequestRef.current;
+  const expireAccount = useCallback(() => {
+    if (accountRequestRef.current !== sessionGeneration) return;
+    accountRequestRef.current++;
+    setAccount(null);
+    setAccountSessionKey("");
+    setReceipts([]);
+    setMessages(current => ({
+      ...current, profile: "Your session expired. Sign in again.",
+      queue: "Your session expired. Sign in again from Profile. Your queue is kept.",
+    }));
+  }, [sessionGeneration]);
+
+  function recordPending(ids: string[], attempt: string) {
+    const error = writePendingSubmission(window.localStorage, ids, attempt);
     if (error) { setStorageError(error); return false; }
-    setUncertainIds(ids);
+    setPending({ attempt: ids.length ? attempt : "", pendingIds: ids });
     return true;
   }
 
+  async function acknowledgeSubmission() {
+    try {
+      await navigator.locks.request("ebt-web-submission", { ifAvailable: true }, async lock => {
+        if (!lock) { setMessage("A submission is still in progress."); return; }
+        await navigator.locks.request("ebt-web-local-state", () => {
+          const saved = readLocalState(window.localStorage);
+          if (saved.error || !reviewAttempt || saved.attempt !== reviewAttempt) {
+            setMessage("The submission changed. Review the current batch before retrying.");
+            return;
+          }
+          if (recordPending([], "")) setMessage("Review the remaining notes before submitting.");
+        });
+      });
+    } catch { setStorageError("Could not clear the pending submission. Keep this page open."); }
+  }
+
   async function submitQueue() {
-    await navigator.locks.request("ebt-web-submission", { ifAvailable: true }, async (lock) => {
-      if (lock) await submitLockedQueue();
-      else setMessage("Another tab is submitting notes. Wait for it to finish before retrying.");
-    });
+    try {
+      await navigator.locks.request("ebt-web-submission", { ifAvailable: true }, async lock => {
+        if (lock) await submitLockedQueue();
+        else setMessage("Another tab is submitting notes. Wait for it to finish before retrying.");
+      });
+    } catch { setStorageError("Could not update submission status. Check EBT before retrying."); }
   }
 
   async function submitLockedQueue() {
-    if (!account || isSubmitting || editingNote || notes.length === 0 || uncertainIds.length > 0 || storageBlockedRef.current) return;
-    const latest = readLocalState(window.localStorage);
-    if (latest.error || latest.pendingIds.length || JSON.stringify(latest.notes) !== JSON.stringify(notes)) {
-      setMessage("The saved queue or submission status changed in another tab. Reload and review it before submitting.");
+    if (!account || isSubmitting || editingNote || !batch.length || pending.attempt || storageBlockedRef.current) return;
+    const generation = sessionGeneration;
+    const isCurrent = () => generation === accountRequestRef.current;
+    const invalid = batch.flatMap(note => noteErrors(note));
+    if (invalid.length) { setMessage(invalid[0]); return; }
+    if (batch.some(note => duplicateSerial(notes, note.serial, note.id))) {
+      setMessage("Duplicate serial number. Review the matching queue entries before submitting.");
       return;
     }
-    if (!savePendingSubmission(batch.map((note) => note.id))) return;
-    let outcomeUnknown = true;
+
+    const attempt = crypto.randomUUID();
+    const started = await navigator.locks.request("ebt-web-local-state", () => {
+      const latest = readLocalState(window.localStorage);
+      if (!isCurrent() || latest.error || latest.pendingIds.length || JSON.stringify(latest.notes) !== JSON.stringify(notes)) {
+        setMessage("The saved queue or submission status changed in another tab. Reload and review it before submitting.");
+        return false;
+      }
+      return recordPending(batch.map(note => note.id), attempt);
+    });
+    if (!started) return;
+    setReviewAttempt("");
+    setReceipts([]);
     setIsSubmitting(true);
     setMessage(`Sending ${batch.length} note${batch.length === 1 ? "" : "s"} to EuroBillTracker…`);
+    let unresolved = batch.map(note => note.id);
     try {
       const response = await fetch("/api/ebt/notes", { method: "POST", headers: { "Content-Type": "application/json", "X-EBT-Session": accountSessionKey }, body: JSON.stringify({ notes: batch }) });
-      const data = await response.json() as { results?: Array<{ id: string; result: SubmissionResult | null }>; error?: string; outcome?: string; code?: string };
-      if (data.code === "session_changed" || response.status === 401) {
-        accountRequestRef.current += 1;
-        setAccount(null);
-        setAccountSessionKey("");
-        setReceipts([]);
-      }
-      if (!response.ok || !data.results) {
-        outcomeUnknown = data.outcome === "unknown";
-        throw new Error(data.error || "EBT did not confirm the submission. Check EBT before retrying.");
-      }
-      outcomeUnknown = data.results.length !== batch.length || data.results.some((item) => !item.result || submissionStatus(item.result.status) === null);
-      setReceipts(batch.map((note) => ({ id: note.id, serial: note.serial, denomination: note.denomination, result: data.results!.find((item) => item.id === note.id)?.result ?? null })));
-      const successful = data.results.filter(({ result }) => result && (submissionStatus(result.status) === 0 || submissionStatus(result.status) === 1));
-      const hits = successful.filter(({ result }) => submissionStatus(result?.status) === 1).length;
-      if (successful.length) {
-        for (const result of successful) {
-          const submittedNote = batch.find((note) => note.id === result.id);
-          if (submittedNote) queuePhotoWrite(() => storePhotoCard(submittedNote, {}, true));
+      const data = await response.json();
+      if (!response.ok) {
+        if (knownNoInsertion(response.status, data)) unresolved = [];
+        if (isCurrent() && (data.code === "session_changed" || response.status === 401)) {
+          expireAccount();
+          setMessage(data.error || "Your sign-in changed. Sign in again.");
+          return;
         }
-        // Remove accepted records and their unshared crops before updating Queue.
-        await photoWritesRef.current;
-        const remaining = notesRef.current.filter((note) => !successful.some(({ id }) => id === note.id));
-        setNotes(remaining);
-        // Save confirmed removals before clearing the pending marker. A reload
-        // must never restore accepted notes as safe to send again.
-        const saveError = await navigator.locks.request("ebt-web-local-state", () => {
-          const error = writeLocalState(window.localStorage, remaining, draftRef.current, savedRef.current);
-          if (!error) savedRef.current = { notes: remaining, draft: draftRef.current };
-          return error;
-        });
-        if (saveError) { outcomeUnknown = true; setStorageError(saveError); }
+        throw new Error(data.error || "Could not submit the notes.");
       }
-      const failed = batch.length - successful.length;
-      setMessage(`${successful.length} note${successful.length === 1 ? "" : "s"} submitted${hits ? `, including ${hits} hit${hits === 1 ? "" : "s"}` : ""}.${failed ? ` ${failed} stayed in the queue. ${outcomeUnknown ? "EBT did not confirm every result; check EBT before retrying." : "EBT rejected it."}` : ""}`);
-      // Refresh totals independently; a failed refresh must never undo a submission.
-      const accountRequest = accountRequestRef.current;
-      void fetch("/api/ebt/session", { cache: "no-store" }).then(async (response) => response.ok ? response.json() : null)
-        .then((session) => {
-          if (session?.account && accountRequest === accountRequestRef.current && (session.sessionKey ?? "") === accountSessionKey) setAccount(session.account);
+      const results = matchResults(batch, data.results);
+      const accepted = batch.filter((_, index) => {
+        const status = submissionStatus(results[index].result?.status);
+        return status === 0 || status === 1;
+      });
+      // Reconcile the original rows even if the submitting user signed out.
+      // Keep the entire batch guarded until confirmed removals are durable.
+      if (accepted.length) await removeRows(accepted, attempt);
+      unresolved = results.filter(row => !row.result).map(row => row.id);
+      if (!isCurrent()) return;
+      setReceipts(results);
+      const hits = results.filter(row => row.result?.status === 1).length;
+      const failed = batch.length - accepted.length;
+      setMessage(`${accepted.length} note${accepted.length === 1 ? "" : "s"} submitted${hits ? `, including ${hits} hit${hits === 1 ? "" : "s"}` : ""}.${failed ? ` ${failed} stayed in the queue. ${unresolved.length ? "EBT did not confirm every result. Check EBT before retrying." : "Check the rejection details."}` : ""}`);
+      void fetch("/api/ebt/session", { cache: "no-store" }).then(async response => response.ok ? response.json() : null)
+        .then(session => {
+          if (!isCurrent()) return;
+          if (session?.account === null) expireAccount();
+          else if (session?.account && (session.sessionKey ?? "") === accountSessionKey) setAccount(session.account);
         }).catch(() => undefined);
     } catch (error) {
-      // A dropped browser response can follow a successful upstream insertion.
-      setMessage(outcomeUnknown ? "Submission outcome unknown. EBT may have received the notes. Check EBT before retrying; notes remain queued." : error instanceof Error ? error.message : "Could not submit the notes.");
+      if (isCurrent()) setMessage(unresolved.length ? "Submission outcome unknown. EBT may have received the notes. Check EBT before retrying. Notes remain queued." : error instanceof Error ? error.message : "Could not submit the notes.");
     } finally {
-      if (!outcomeUnknown) savePendingSubmission([]);
-      setIsSubmitting(false);
+      try {
+        await navigator.locks.request("ebt-web-local-state", () => {
+          const latest = readLocalState(window.localStorage);
+          if (!latest.error && latest.attempt === attempt) recordPending(unresolved, attempt);
+        });
+      } finally { setIsSubmitting(false); }
     }
   }
 
@@ -1018,20 +1191,27 @@ export default function EbtScanner({ version }: { version: string }) {
   const serialPhoto = shownPhotos.serial?.value === shownCodes.serial ? shownPhotos.serial : undefined;
   const scanTitle = editingCodes ? "Enter banknote details" : reviewingNote ? "Review scanned banknote" : "Scan banknote with camera";
 
-  return <main className={isIPhone ? "shell shell-iphone" : "shell"} style={isIPhone && keyboardViewport ? { height: keyboardViewport.height, top: keyboardViewport.top } : undefined}>
+  return <AccountExpiry.Provider value={expireAccount}><main className={isIPhone ? "shell shell-iphone" : "shell"} style={isIPhone && keyboardViewport ? { height: keyboardViewport.height, top: keyboardViewport.top } : undefined}>
     <div className="shell-content">
       <header className="topbar">
         <div className="brand"><span className="brand-mark">€</span><span>EBT <b>Scanner</b></span></div>
         <AppInformation version={version} />
       </header>
 
-      {storageError && <p className="notice" role="alert">{storageError}</p>}
-      {ocrStatus !== "ready" && <section className={`ocr-progress ${ocrStatus === "error" ? "ocr-progress-error" : ""}`} role="status" aria-live="polite">
+      {storageError && !cameraOpen && <div className="notice" role="alert">{storageError}
+        {blocked && <div className="recovery-actions">
+          <span>{unsavedCount} unsaved {unsavedCount === 1 ? "note" : "notes"}. Export includes private note details.</span>
+          <button type="button" onClick={retryQueueSave}>Retry saving queue</button>
+          <button type="button" onClick={exportRecovery}>Export recovery copy</button>
+        </div>}
+      </div>}
+      {!cameraOpen && ocrStatus !== "ready" && <section className={`ocr-progress ${ocrStatus === "error" ? "ocr-progress-error" : ""}`} role="status" aria-live="polite">
         <div><strong>{ocrStatus === "error" ? "Scanner could not prepare" : "Preparing scanner"}</strong><span>{ocrStatus === "error" ? ocrError || "Check your connection, then try again." : "Loading on-device text recognition. Scanning will unlock when it is ready."}</span></div>
         {ocrStatus === "error" ? <button type="button" onClick={() => void getOcr().catch(() => undefined)}>Try again</button> : <i aria-hidden="true"><b /></i>}
+        {tab === "entry" && scanLocationOk && <button type="button" onClick={() => enterCodesManually()}>Manual entry</button>}
       </section>}
 
-      {cameraOpen && <div className="camera-sheet" role="dialog" aria-label={scanTitle}>
+      {cameraOpen && <dialog ref={cameraDialog} className="camera-sheet" onCancel={closeScanner} aria-label={scanTitle}>
         <div className="camera-toolbar">
           <span aria-live="polite">{reviewingNote ? scanTitle : cameraPreviewOnly ? `Camera preview for ${labelFor(scanTarget)}` : `Scanning ${labelFor(scanTarget)}`}</span>
           <button type="button" onClick={closeScanner} aria-label="Close camera">×</button>
@@ -1071,7 +1251,9 @@ export default function EbtScanner({ version }: { version: string }) {
             </div>}
             <div ref={cameraFrameRef} className="camera-frame" aria-hidden="true" />
           </div>
-          {!cameraPreviewOnly && previousScan && <p className="camera-hint" role="status">Banknote queued. Scan the next banknote.</p>}
+          {!cameraPreviewOnly && previousScan && <p className="camera-hint" role="status">{blocked ? "Note held in this tab. Retry saving before closing." : "Banknote queued. Scan the next banknote."}</p>}
+          {!cameraPreviewOnly && carriedPrinterCodeRef.current && reusePrinterCode && scanTarget === "serial" &&
+            <p className="camera-flip-hint">Reusing {draft.printerCode}. Scan only the next serial number.</p>}
           {!cameraPreviewOnly && scanTarget === "serial" && codeOk && !carriedPrinterCodeRef.current && <p className="camera-flip-hint">Turn the note over and centre the serial number in the guide.</p>}
           {!scanMessage && <p className="camera-hint" aria-live="polite">{previewReady && <i />} {previewReady ? cameraHint : cameraPending ? "Allow camera access if your browser asks." : "Getting the preview ready..."}</p>}
           {cameraPreviewOnly && <label className="camera-choice camera-preview-choice">
@@ -1085,7 +1267,7 @@ export default function EbtScanner({ version }: { version: string }) {
             <button type="button" className="edit-camera-codes" onClick={editScannerComment} disabled={!previewReady}>Edit comment</button>
           </div>}
         </>}
-      </div>}
+      </dialog>}
 
       {scannerComment !== null && <dialog className="scanner-dialog" aria-labelledby="scanner-comment-title"
         ref={showScannerDialog}
@@ -1097,10 +1279,11 @@ export default function EbtScanner({ version }: { version: string }) {
         <h2 id="scanner-comment-title">Edit comment</h2>
         <form onSubmit={saveScannerComment}>
           <label htmlFor="scanner-comment">{previousScan ? "Comment for the next banknote" : "Comment"}</label>
-          <textarea id="scanner-comment" rows={3} value={scannerComment} onChange={(event) => setScannerComment(event.target.value)} />
+          <textarea id="scanner-comment" rows={3} value={scannerComment} aria-invalid={Boolean(commentError(scannerComment))} onChange={(event) => setScannerComment(event.target.value)} />
+          {commentError(scannerComment) && <p role="alert">{commentError(scannerComment)}</p>}
           <div className="scanner-dialog-actions">
             <button type="button" className="redo-scan" onClick={(event) => event.currentTarget.closest("dialog")?.close()}>Cancel</button>
-            <button type="submit" className="continue-scan">Save comment</button>
+            <button type="submit" className="continue-scan" disabled={Boolean(commentError(scannerComment))}>Save comment</button>
           </div>
         </form>
       </dialog>}
@@ -1119,18 +1302,21 @@ export default function EbtScanner({ version }: { version: string }) {
         </form>
       </dialog>}
 
-      {unsavedCards.length > 0 && <p className="notice" role="alert">{unsavedCards.some((item) => item.submitted) ? "Some removed banknotes still have local records. Retry local cleanup." : "Banknote records could not be saved. Keep this page open and free browser storage. Your queue is separate."} <button type="button" onClick={() => {
-        unsavedCards.forEach(({ note, photos, submitted }) => {
-          if (submitted || notesRef.current.some(queued => queued.id === note.id)) queuePhotoWrite(() => storePhotoCard(note, photos, submitted));
+      {cleanupNeeded && <p className="notice" role="alert">Some removed banknotes still have local records. <button type="button" onClick={() => void retryPhotoCleanup()}>Retry local cleanup</button></p>}
+      {unsavedCards.length > 0 && <p className="notice" role="alert">Banknote records could not be saved. Keep this page open and free browser storage. Your queue is separate. <button type="button" onClick={() => {
+        unsavedCards.forEach(({ note, photos }) => {
+          const latest = notesRef.current.find(queued => queued.id === note.id);
+          if (latest) queuePhotoWrite(() => storePhotoCard(latest, photos));
         });
-      }}>{unsavedCards.some((item) => item.submitted) ? "Retry local cleanup" : "Retry saving banknotes"}</button></p>}
+      }}>Retry saving banknotes</button></p>}
       {tab === "entry" && <section className="entry-panel">
         <div className="section-heading"><span>Where did you get it?</span><button onClick={useLocation} disabled={isLocating}>{isLocating ? "Finding location…" : "Use my location"}</button></div>
         {locationMessage && <p className="notice location-notice" role="status">{locationMessage}</p>}
         <EntryLocationFields key={account?.username || "signed-out"} signedIn={Boolean(account)} location={draft} comment={draft.comment} onChange={update} onChoose={(location) => updateDraft((current) => ({ ...current, ...location }))} />
 
+        {!cameraOpen && commentError(draft.comment) && <p className="notice" role="alert">{commentError(draft.comment)}</p>}
         <label className="batch-toggle">
-          <input type="checkbox" checked={reusePrinterCode} onChange={(event) => setReusePrinterCode(event.target.checked)} aria-describedby="batch-toggle-help" />
+          <input type="checkbox" checked={reusePrinterCode} onChange={(event) => toggleReuse(event.target.checked)} aria-describedby="batch-toggle-help" />
           <span>Use this printer code for multiple notes</span>
         </label>
         <p id="batch-toggle-help" className="batch-toggle-help">Scan the printer code once for banknotes of the same denomination.</p>
@@ -1145,11 +1331,25 @@ export default function EbtScanner({ version }: { version: string }) {
         <div className="queue-total"><div><span>{notes.length}</span><small>notes queued</small></div><div><span>€{total}</span><small>total value</small></div></div>
         {notes.length > 0 && <p className="queue-footnote">EBT accepts up to 25 notes with the same location per submission. Notes from other locations remain queued.</p>}
         {message && <p className="notice" role="status">{message}</p>}
-        {uncertainIds.length > 0 && !isSubmitting && <p className="notice" role="alert">Submission outcome unknown. Check your EBT entries before retrying to avoid duplicates. <button type="button" onClick={() => savePendingSubmission([])}>I checked EBT; allow retry</button></p>}
+        {pending.attempt && !isSubmitting && (reviewAttempt === pending.attempt
+          ? <p className="notice" role="alert">Submission outcome unknown. Check your EBT entries before retrying to avoid duplicates. <button type="button" onClick={() => void acknowledgeSubmission()}>I checked EBT; allow retry</button></p>
+          : <p className="notice" role="status">Submission in progress. Waiting for confirmation…</p>)}
         <div className="queue-submit">
-        {notes.length > 0 && (account ? <button className="submit" onClick={submitQueue} disabled={isSubmitting || Boolean(editingNote) || uncertainIds.length > 0}>{isSubmitting ? "Submitting to EBT…" : `Submit queue (${batch.length})`}</button> : <p className="notice">Sign in from Profile to submit this queue to EuroBillTracker.</p>)}
+          {account && batch.length > 0 && <>
+            {locations.size > 1 && <label className="batch-location">Submission location
+              <select value={locationKey(batch[0])} disabled={isSubmitting} onChange={event => setSelectedLocation(event.target.value)}>
+                {[...locations.entries()].map(([key, group]) => <option key={key} value={key}>{[group[0].city, group[0].postalCode, group[0].country].filter(Boolean).join(" · ")} ({group.length})</option>)}
+              </select>
+            </label>}
+            <p className="batch-details">€{batchValue} · {[batch[0].city, batch[0].postalCode, batch[0].country].filter(Boolean).join(" · ")}</p>
+            {!batch[0].postalCode.trim() && <p className="batch-details">No postal code. Edit the location if EBT requires one.</p>}
+          </>}
+          {notes.length > 0 && (account ? <button className="submit" onClick={submitQueue} disabled={isSubmitting || blocked || Boolean(editingNote) || uncertainIds.length > 0}>{isSubmitting ? "Submitting to EBT…" : `Submit queue (${batch.length})`}</button> : <p className="notice">Sign in from Profile to submit this queue to EuroBillTracker.</p>)}
         </div>
-        <BanknoteQueueList notes={notes} uncertainIds={uncertainIds} isSubmitting={isSubmitting} editingNote={editingNote} onEditingChange={setEditingNote} onSaveEdit={saveQueuedNote} onCancelEdit={() => setEditingNote(null)} onEdit={(note) => { setEditingNote({ ...note }); setMessage(""); }} onRemove={(id) => { removeNote(id); if (editingNote?.id === id) setEditingNote(null); }} />
+        <BanknoteQueueList notes={notes} uncertainIds={uncertainIds} isSubmitting={isSubmitting} editingNote={editingNote} onEditingChange={setEditingNote} onSaveEdit={saveQueuedNote} onCancelEdit={() => setEditingNote(null)} onEdit={(note) => { editingOriginal.current = note; setEditingNote({ ...note }); setMessage(""); }} blocked={blocked} sending={Boolean(pending.attempt && reviewAttempt !== pending.attempt)} onRemove={id => {
+          const note = notes.find(row => row.id === id);
+          if (note) void removeNote(note);
+        }} />
       </section>}
 
       {tab === "profile" && <section className="profile-panel"><p className="eyebrow">PROFILE</p><h2>Your EuroBillTracker profile.</h2><p>Your account and tracking statistics.</p>{account && <section className="stats-card" aria-label="My EuroBillTracker statistics"><span>MY EBT STATS</span><strong className="profile-name"><CountryFlag country={account.my_country} />{account.username}</strong><div><p><b>{account.totalbills}</b><small>notes</small></p><p><b>{account.totalhits}</b><small>hits</small></p><p><b>{notesPerHit}</b><small>notes / hit</small></p></div><PersonalProfile key={account.username} onTotals={updateTotals} /></section>}{account ? <div className="account-card"><span>Signed in to EuroBillTracker</span><strong className="profile-name"><CountryFlag country={account.my_country} />{account.username}</strong><small>{account.totalbills} notes · {account.totalhits} hits</small><button onClick={() => void logout()} disabled={isLoggingOut}>{isLoggingOut ? "Signing out..." : "Sign out"}</button>{logoutNeedsConfirmation && <button type="button" onClick={() => void logout(true)} disabled={isLoggingOut}>Sign out on this device only</button>}</div> : <form className="login-form" onSubmit={login}><label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" required /></label><label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></label><label className="remember-me"><input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} aria-describedby="remember-me-help" /><span>Remember me for up to 30 days</span></label><small id="remember-me-help">Checking this stores a sign-in cookie on this device for up to 30 days. EBT may ask you to sign in sooner.</small><button type="submit" disabled={isLoggingIn}>{isLoggingIn ? "Signing in…" : "Sign in to EuroBillTracker"}</button><aside className="privacy-summary" aria-label="Sign-in privacy"><p>Sign-in sends your EBT email and password through the app server on Vercel to EBT over HTTPS. The app does not save your password. An EBT session cookie keeps you signed in.</p><Link href="/about" target="_blank" rel="noopener noreferrer">Who maintains this app, password handling &amp; source status</Link></aside></form>}{message && <p className="notice" role="status">{message}</p>}</section>}
@@ -1195,7 +1395,7 @@ export default function EbtScanner({ version }: { version: string }) {
               <strong>Clear local queue</strong>
               <p>Remove the queued banknotes and their saved code crops from this browser.</p>
             </div>
-            <button type="button" disabled={notes.length === 0 || isSubmitting} onClick={() => void clearLocalQueue()}>Clear</button>
+            <button type="button" disabled={notes.length === 0 || isSubmitting || blocked || Boolean(pending.attempt)} onClick={() => void clearLocalQueue()}>Clear</button>
           </div>
         </section>
       </section>}
@@ -1207,5 +1407,5 @@ export default function EbtScanner({ version }: { version: string }) {
         {{ entry: "Entry", queue: "Queue", profile: "Profile", settings: "Settings" }[item]}{item === "queue" && notes.length > 0 && <b>{notes.length}</b>}
       </button>)}
     </nav>
-  </main>;
+  </main></AccountExpiry.Provider>;
 }

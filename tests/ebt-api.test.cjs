@@ -112,3 +112,12 @@ test('submission statuses reject coercible malformed values and preserve integer
     assert.equal(lib.submissionStatus(value), Number(value));
   }
 });
+
+test('missing journey measurements stay distinct from same-day and zero-distance hits', async () => {
+  const api = route('journey', () => ({ data: { note_id: 42, total_days: '0', total_km: null,
+    steps: [{ step_id: 1, hit_days: '', hit_km: 0 }, { step_id: 2, hit_days: -1, hit_km: 'unknown' }] } }));
+  const { journey } = (await api.GET(request('id=42'))).body;
+  assert.equal(journey.total_days, 0);
+  assert.equal(journey.total_km, null);
+  assert.deepEqual(journey.steps.map(s => [s.hit_days, s.hit_km]), [[null, 0], [null, null]]);
+});

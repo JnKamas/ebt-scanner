@@ -30,6 +30,7 @@ export function isCodeValid(code: string) {
 export function noteErrors(note: Draft): string[] {
   const errors: string[] = [];
   if (!denominations.includes(note.denomination)) errors.push("Denomination: choose a euro banknote value.");
+  if (note.denomination === "500" && europaSerialPattern.test(clean(note.serial))) errors.push("Denomination: a €500 note must have a first-series serial with one letter.");
   if (!clean(note.printerCode)) errors.push("Printer code: enter or scan the code.");
   else if (!isCodeValid(note.printerCode)) errors.push("Printer code: use 1 letter, 3 digits, 1 letter, and a final digit from 1 to 9 (for example, R001A1).");
   if (!clean(note.serial)) errors.push("Serial number: enter or scan the number.");
@@ -39,11 +40,21 @@ export function noteErrors(note: Draft): string[] {
     if (field !== "postalCode" && !note[field].trim()) errors.push(`${label}: enter where you found the note.`);
     if (note[field].length > max || /[\x00-\x1F\x7F]/.test(note[field])) errors.push(`${label}: use at most ${max} characters on one line.`);
   }
-  if (note.comment.length > 500 || /[\x00-\x1F\x7F]/.test(note.comment)) errors.push("Comment: use at most 500 characters on one line.");
+  const comment = commentError(note.comment);
+  if (comment) errors.push(comment);
   return errors;
 }
 
 export function isDraft(value: unknown): value is Draft {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   return draftFields.every((key) => typeof (value as Record<string, unknown>)[key] === "string");
+}
+
+export function commentError(value: string) {
+  return value.length > 500 || /[\x00-\x1F\x7F]/.test(value) ? "Comment: use at most 500 characters on one line." : "";
+}
+
+export function duplicateSerial(notes: Note[], serial: string, editingId?: string) {
+  const value = clean(serial);
+  return notes.some(note => note.id !== editingId && clean(note.serial) === value);
 }

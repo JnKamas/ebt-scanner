@@ -130,3 +130,16 @@ test('every invalid field has actionable feedback', () => {
   for (const comment of ['line one\nline two', 'x'.repeat(501), '\u0000']) assert.match(noteErrors({ ...valid, comment }).join(' '), /Comment/);
   for (const [field, length] of [['country', 101], ['city', 101], ['postalCode', 51]]) assert(noteErrors({ ...valid, [field]: 'x'.repeat(length) }).length);
 });
+
+test('duplicates include normalized manual codes but exclude the row being edited', () => {
+  const { duplicateSerial } = require('./load-ts.cjs')('app/lib/note-validation.ts');
+  const notes = [{ ...valid, id: 'one' }];
+  assert(duplicateSerial(notes, ' x-00000000002 '));
+  assert(duplicateSerial(notes, valid.serial, 'two'));
+  assert(!duplicateSerial(notes, valid.serial, 'one'));
+});
+
+test('€500 accepts only a first-series serial', () => {
+  assert.deepEqual(noteErrors({ ...valid, denomination: '500' }), []);
+  assert.match(noteErrors({ ...valid, denomination: '500', serial: 'MA0000000002' }).join(' '), /first-series/);
+});
