@@ -4,6 +4,8 @@ Older entries describe those versions, including features since changed or remov
 
 ## [Unreleased]
 
+Next version: **1.5.7**.
+
 ## [1.5.6] - 2026-12-22
 
 - Keep printer-code reuse unchanged when tapping a frequent comment. Prevent the same tap from opening the camera.
