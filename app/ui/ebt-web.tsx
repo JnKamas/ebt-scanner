@@ -561,7 +561,7 @@ export default function EbtScanner({ version }: { version: string }) {
   function startNextNote(lastCapturedPrinterCode?: string) {
     reviewAfterPrinterRef.current = false;
     const target = reusePrinterCode ? "serial" : "printerCode";
-    previousPrinterInFrameRef.current = target === "printerCode" && cameraActiveRef.current ? lastCapturedPrinterCode ?? null : null;
+    previousPrinterInFrameRef.current = cameraActiveRef.current ? lastCapturedPrinterCode ?? null : null;
     if (cameraActiveRef.current) switchLiveTarget(target);
     else void openCamera(target);
   }
@@ -668,8 +668,13 @@ export default function EbtScanner({ version }: { version: string }) {
       // crops toward 4000px. Cap the longest side instead; keep native pixels
       // for recognition and the saved code crop.
       const [result] = await ocr.predict(pixels, { textDetLimitSideLen: 1280, textDetLimitType: "max", textRecScoreThresh: 0 });
-      const match = findValidCode(result?.items ?? [], target);
-      if (target === "printerCode" && previousPrinterInFrameRef.current && cameraActiveRef.current && request === cameraRequestRef.current && target === targetRef.current) {
+      const items = result?.items ?? [];
+      const primary = findValidCode(items, target);
+      // In batch mode the next note may be presented on either side.
+      // Only replace an inherited code, never one captured for this note.
+      const acceptPrinter = target === "serial" && reusePrinterCode && carriedPrinterCodeRef.current && !draftRef.current.serial;
+      const match = primary ?? (acceptPrinter ? findValidCode(items, "printerCode") : null);
+      if (previousPrinterInFrameRef.current && cameraActiveRef.current && request === cameraRequestRef.current && target === targetRef.current) {
         // If a printer-code rescan completed the previous note, wait for that
         // code to leave the view or for a different code before starting the next.
         if (match?.value === previousPrinterInFrameRef.current) return;
@@ -681,7 +686,7 @@ export default function EbtScanner({ version }: { version: string }) {
           return;
         }
         const crop = cropScanPhoto(canvas, canvas.width, canvas.height, match);
-        finishLiveScan(target, crop);
+        finishLiveScan(primary ? target : "printerCode", crop);
         return;
       }
     } catch {
@@ -1071,7 +1076,11 @@ export default function EbtScanner({ version }: { version: string }) {
             </div>}
             <div ref={cameraFrameRef} className="camera-frame" aria-hidden="true" />
           </div>
-          {!cameraPreviewOnly && previousScan && <p className="camera-hint" role="status">Banknote queued. Scan the next banknote.</p>}
+          {!cameraPreviewOnly && previousScan && <p className="camera-hint" role="status">
+            {reusePrinterCode && carriedPrinterCodeRef.current
+              ? "Banknote queued. Scan the next serial to reuse the printer code, or scan a new printer code first."
+              : "Banknote queued. Scan the next banknote."}
+          </p>}
           {!cameraPreviewOnly && scanTarget === "serial" && codeOk && !carriedPrinterCodeRef.current && <p className="camera-flip-hint">Turn the note over and centre the serial number in the guide.</p>}
           {!scanMessage && <p className="camera-hint" aria-live="polite">{previewReady && <i />} {previewReady ? cameraHint : cameraPending ? "Allow camera access if your browser asks." : "Getting the preview ready..."}</p>}
           {cameraPreviewOnly && <label className="camera-choice camera-preview-choice">

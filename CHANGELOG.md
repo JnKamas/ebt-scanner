@@ -6,6 +6,8 @@ Older entries describe those versions, including features since changed or remov
 
 Next version: **1.5.5**.
 
+- Allow scanning a new printer code without changing denomination when printer-code reuse is enabled.
+
 ## [1.5.4] - 2026-12-18
 
 - Continue scanning automatically after both valid codes are captured, including after rescanning a printer code. Show any browser storage error inside the scanner.
