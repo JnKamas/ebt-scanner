@@ -1141,7 +1141,7 @@ export default function EbtScanner({ version }: { version: string }) {
       </section>}
 
       {tab === "queue" && <section className="queue-panel">
-        <SubmissionReceipts key={account?.username || "signed-out"} receipts={receipts} />
+        <SubmissionReceipts key={account?.username || "signed-out"} username={account?.username} receipts={receipts} />
         <div className="queue-total"><div><span>{notes.length}</span><small>notes queued</small></div><div><span>€{total}</span><small>total value</small></div></div>
         {notes.length > 0 && <p className="queue-footnote">EBT accepts up to 25 notes with the same location per submission. Notes from other locations remain queued.</p>}
         {message && <p className="notice" role="status">{message}</p>}

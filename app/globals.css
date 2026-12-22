@@ -126,6 +126,8 @@ button { cursor:pointer; }
 .ebt-map img { display:block; width:100%; height:auto; margin-top:9px; border-radius:8px; background:white; }
 .submission-receipts { margin:20px 0; }
 .submission-receipts h2 { font-size:18px; margin:0 0 12px; }
+.submission-receipts .hit-title { font-size:24px; line-height:1.25; color:var(--mint-dark); overflow-wrap:anywhere; }
+.hit-journey .journey-totals { font-size:19px; font-weight:750; margin:0; }
 .submission-receipts article { padding:15px; margin:10px 0; border:1px solid var(--line); border-radius:12px; background:white; overflow-wrap:anywhere; font-size:13px; }
 .submission-receipts article.receipt-hit { border-color:var(--mint-dark); background:#effbf7; }
 .submission-receipts p { line-height:1.55; margin:9px 0; }

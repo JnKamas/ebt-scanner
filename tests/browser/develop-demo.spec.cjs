@@ -25,7 +25,7 @@ test('the development demo uses real cards and hit journeys without EBT or bankn
   await page.locator('.banknote-inline-edit').getByLabel('Comment', { exact: true }).fill('Edited demo note');
   await page.getByRole('button', { name: 'Save changes', exact: true }).click();
   await page.getByRole('button', { name: 'Simulate hit', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Last submission: 1 hit' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Hit with Demo collector!' })).toBeVisible();
   await expect(page.locator('.hit-journey')).toContainText('Vienna');
   await expect(page.locator('.hit-journey')).toContainText('Bratislava');
   await expect(page.locator('.note-list article')).toHaveCount(0);

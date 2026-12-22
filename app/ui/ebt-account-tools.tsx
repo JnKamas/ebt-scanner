@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { EbtCity, EbtComment, EbtJourney, EbtProfile, Receipt, submissionMessage, submissionStatus } from "../lib/ebt";
 import CountryFlag from "./country-flag";
 
@@ -138,25 +138,54 @@ export function PersonalProfile({ onTotals }: { onTotals: (notes: number, hits: 
     <button type="button" className="text-button" onClick={result.retry}>Refresh my stats</button></>}</div>;
 }
 
-function HitJourney({ id, example }: { id: string; example?: EbtJourney }) {
+function HitJourney({ id, example, onLoaded }: { id: string; example?: EbtJourney; onLoaded: (id: string, journey: EbtJourney) => void }) {
   const result = useEbtData<{ journey: EbtJourney }>(example ? null : `/api/ebt/journey?id=${encodeURIComponent(id)}`);
   const journey = example ?? result.data?.journey;
+  useEffect(() => {
+    if (journey) onLoaded(id, journey);
+  }, [id, journey, onLoaded]);
   return <div className="hit-journey"><LoadStatus {...result} />{journey && <>
-    <p><b>{journey.total_km.toLocaleString()} km</b> over <b>{journey.total_days.toLocaleString()} days</b></p>
+    <p className="journey-totals">{journey.total_days.toLocaleString()} {journey.total_days === 1 ? "day" : "days"} · {journey.total_km.toLocaleString()} km</p>
     <ol>{journey.steps.map((step) => <li key={step.step_id}><strong>{step.location_name}, {step.country_name}</strong><span>{step.timestamp} · {step.user_name}</span>{step.step_id > 0 && <span>{step.hit_km.toLocaleString()} km · {step.hit_days.toLocaleString()} days since previous entry</span>}{step.comment && <p>{step.comment}</p>}</li>)}</ol>
     <EbtMap url={journey.img_url_europe} label="Journey in Europe" /><EbtMap url={journey.img_url_world} label="Journey worldwide" />
     {!journey.steps.length && <p>Entry details are not available from EBT yet.</p>}
   </>}</div>;
 }
 
-export function SubmissionReceipts({ receipts, exampleJourneys }: { receipts: Receipt[]; exampleJourneys?: Record<string, EbtJourney> }) {
+type ReceiptProps = { receipts: Receipt[]; exampleJourneys?: Record<string, EbtJourney>; username?: string };
+
+export function SubmissionReceipts(props: ReceiptProps) {
+  return <ReceiptList key={JSON.stringify(props.receipts.map(r => [r.id, r.result?.billId]))} {...props} />;
+}
+
+function ReceiptList({ receipts, exampleJourneys, username }: ReceiptProps) {
+  const [journeys, setJourneys] = useState<Record<string, EbtJourney>>({});
+  const onLoaded = useCallback((id: string, journey: EbtJourney) => {
+    setJourneys(current => current[id] === journey ? current : { ...current, [id]: journey });
+  }, []);
   if (!receipts.length) return null;
-  const hits = receipts.filter((receipt) => submissionStatus(receipt.result?.status) === 1);
-  const details = receipts.filter((receipt) => submissionStatus(receipt.result?.status) !== 0);
-  return <section className="submission-receipts" aria-label="Last submission results"><h2>Last submission: {hits.length} {hits.length === 1 ? "hit" : "hits"}</h2>{details.map((receipt) => {
+  const journeyFor = (receipt: Receipt) => journeys[String(receipt.result?.billId)];
+  const hits = receipts.filter(r => submissionStatus(r.result?.status) === 1)
+    .sort((a, b) => (journeyFor(b)?.total_days ?? -1) - (journeyFor(a)?.total_days ?? -1));
+  const others = receipts.filter(r => ![0, 1].includes(submissionStatus(r.result?.status) ?? -1));
+  // The final entry is the submitter. A multi-stop journey can have several partners.
+  const names = [...new Set(hits.flatMap(hit => (journeyFor(hit)?.steps ?? []).slice(0, -1)
+    .map(step => step.user_name.trim()).filter(name => name && name !== username)))];
+  const partners = new Intl.ListFormat("en-GB").format(names);
+  const title = hits.length === 1 ? "Hit" : "Hits";
+  return <section className="submission-receipts" aria-label="Last submission results">
+    <h2 aria-live="polite" className={hits.length ? "hit-title" : undefined}>
+      {hits.length ? <><span aria-hidden="true">🎉 </span>{title}{partners && ` with ${partners}`}!</> : "Last submission: 0 hits"}
+    </h2>
+    {[...hits, ...others].map((receipt) => {
     const id = String(receipt.result?.billId ?? "");
     const hasId = /^\d{1,12}$/.test(id);
     const status = submissionStatus(receipt.result?.status);
-    return <article key={receipt.id} className={status === 1 ? "receipt-hit" : ""}><strong>€{receipt.denomination} · {receipt.serial}</strong><p>{submissionMessage(receipt.result)}</p>{status === 1 && (hasId ? <HitJourney id={id} example={exampleJourneys?.[id]} /> : <p>EBT did not provide a note ID, so journey details are unavailable.</p>)}</article>;
+    return <article key={receipt.id} className={status === 1 ? "receipt-hit" : ""}>
+      <strong>€{receipt.denomination} · {receipt.serial}</strong>
+      {status !== 1 ? <p>{submissionMessage(receipt.result)}</p> : hasId
+        ? <HitJourney id={id} example={exampleJourneys?.[id]} onLoaded={onLoaded} />
+        : <p>EBT did not provide a note ID, so journey details are unavailable.</p>}
+    </article>;
   })}</section>;
 }

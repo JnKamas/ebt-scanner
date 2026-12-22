@@ -6,6 +6,8 @@ Automated tests cover scanning, note entry, saved drafts, sign-in and submission
 handling. They use made-up account data and simulated EBT responses. You can see the
 results in [GitHub Actions](https://github.com/JnKamas/ebt-scanner/actions).
 
+Release **1.5.5** names hit partners and shows the longest journeys first after submission.
+
 Release **1.5.4** restores automatic continuation after a complete camera scan and shows browser-storage warnings inside the scanner.
 
 Release **1.5.3** restores the production version label to the release version and keeps the view number on preview builds.

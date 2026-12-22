@@ -131,7 +131,7 @@ test('hit details load automatically and untrusted comments render as text', asy
   await page.goto('/');
   await page.getByRole('button', { name: /^Queue/ }).click();
   await page.getByRole('button', { name: 'Submit queue (1)' }).click();
-  await expect(page.getByRole('heading', { name: 'Last submission: 1 hit' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Hit with FirstTracker!', exact: true })).toBeVisible();
   const journey = page.locator('.hit-journey');
   await expect(journey).toContainText('Berlin, Germany');
   await expect(journey).toContainText('FirstTracker');
@@ -140,6 +140,27 @@ test('hit details load automatically and untrusted comments render as text', asy
   await expect(journey).toContainText('30 days');
   await expect(journey.locator('img, script, a')).toHaveCount(0);
   expect(await page.evaluate(() => window.xss)).toBeUndefined();
+});
+
+test('hits show distinct partners in descending journey duration order', async ({ page }) => {
+  const notes = [note, { ...note, id: 'two', serial: 'X00000000011' }];
+  await setup(page, { notes, signedIn: true });
+  await page.route('**/api/ebt/notes', route => route.fulfill({ json: {
+    results: notes.map(({ id }, index) => ({ id, result: { status: 1, billId: index + 1 } })),
+  } }));
+  await page.route('**/api/ebt/journey?*', route => {
+    const long = route.request().url().endsWith('id=2');
+    const names = long ? ['Anna', 'Ben', 'TestTracker'] : ['Ben', 'Cara', 'TestTracker'];
+    return route.fulfill({ json: { journey: {
+      total_days: long ? 500 : 10, total_km: long ? 20 : 100,
+      steps: names.map((user_name, step_id) => ({ user_name, step_id, hit_km: 10, hit_days: 5 })),
+    } } });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Queue/ }).click();
+  await page.getByRole('button', { name: 'Submit queue (2)' }).click();
+  await expect(page.getByRole('heading', { name: 'Hits with Anna, Ben and Cara!', exact: true })).toBeVisible();
+  await expect(page.locator('.journey-totals')).toHaveText(['500 days · 20 km', '10 days · 100 km']);
 });
 
 test('failed sign-out does not falsely claim that the browser session was cleared', async ({ page }) => {

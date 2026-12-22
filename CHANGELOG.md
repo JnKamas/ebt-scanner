@@ -4,9 +4,9 @@ Older entries describe those versions, including features since changed or remov
 
 ## [Unreleased]
 
-Next version: **1.5.5**.
+## [1.5.5] - 2026-12-22
 
-- Restored serial-only scanning in the preview when reusing a printer code.
+- Show hit partners in the submission headline and list hit journeys by longest elapsed time first, with available EBT maps.
 
 ## [1.5.4] - 2026-12-18
 
