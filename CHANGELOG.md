@@ -13,7 +13,7 @@ Older entries describe those versions, including features since changed or remov
 - Keep partial addresses intact during sign-in and offer the full EBT address as a separate choice.
 - Restart stalled recognition, distinguish overlapping serials and allow manual entry during scanner preparation. Improve camera keyboard navigation and comment validation.
 - Show available hit partners and distinguish missing journey details from zero days or kilometres.
-- Expand regression coverage and update semver to 7.8.6.
+- Add 32 regression tests covering touch input, queue recovery and submission results. Update semver to 7.8.6.
 
 ## [1.5.5] - 2026-12-22
 

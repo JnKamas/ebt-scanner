@@ -62,8 +62,13 @@ test.describe('frequent comments on a phone', () => {
     await page.route('**/api/ebt/suggestions?kind=comments&*', route => route.fulfill({
       json: { data: comments.map(comment => ({ comment, amount: 3 })) },
     }));
+    // The session request starts after the saved draft has been restored.
+    // Wait for the signed-in form before typing into the server-rendered fields.
+    const session = page.waitForResponse(response => response.url().endsWith('/api/ebt/session'));
     await page.goto('/');
+    await (await session).finished();
     await fillLocation(page);
+    await expect(page.getByRole('button', { name: 'Scan', exact: true })).toBeEnabled();
     await page.locator('#entry-comment').tap();
   }
 
@@ -88,7 +93,6 @@ test.describe('frequent comments on a phone', () => {
     const third = 'ATM round the corner from the supermarket';
     await showComments(page, false, ['Supermarket with a little room', 'Corner shop down the street', third]);
     const scan = page.getByRole('button', { name: 'Scan', exact: true });
-    await expect(scan).toBeEnabled();
     await scan.evaluate(button => {
       window.scanClicks = 0;
       button.addEventListener('click', () => window.scanClicks++);
