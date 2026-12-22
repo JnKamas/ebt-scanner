@@ -4,7 +4,7 @@ Older entries describe those versions, including features since changed or remov
 
 ## [Unreleased]
 
-Next version: **1.5.6**.
+## [1.5.6] - 2026-12-22
 
 - Retry failed queue saves, export an unsaved queue and finish interrupted photo cleanup after reopening. Remove accepted photos in batches.
 - Protect submissions across tabs and account changes. Show uncertain results separately and let users choose a location for each batch.
