@@ -319,7 +319,7 @@ test('automatic scanning reuses the printer code and ignores queued serials', as
   await page.getByRole('button', { name: '€20', exact: true }).click();
   await page.evaluate(value => { window.ocrItems = [value]; }, item(note.serial));
   const scanner = page.getByRole('dialog', { name: 'Scan banknote with camera' });
-  await expect(scanner.getByRole('status')).toContainText('or scan a new printer code first');
+  await expect(scanner.getByText('Banknote queued. Scan the next banknote.')).toBeVisible();
   await expect(scanner.getByText(note.serial, { exact: true })).toBeVisible();
   await expect(scanner.getByText('Scanning serial number', { exact: true })).toBeVisible();
   await expect(scanner.locator('.camera-hint').filter({ hasText: 'already queued' })).toBeVisible();
@@ -336,23 +336,6 @@ test('automatic scanning reuses the printer code and ignores queued serials', as
   await page.getByRole('button', { name: /^Queue/ }).click();
   await expect(page.locator('.note-list article')).toHaveCount(2);
   await expect(page.locator('.note-list .code-photo')).toHaveCount(4);
-  expect(await page.evaluate(() => window.cameraRequests)).toBe(1);
-});
-
-test('a fresh printer code replaces the carried code without changing denomination', async ({ page }) => {
-  await start(page);
-  await fillLocation(page);
-  await page.getByRole('checkbox', { name: 'Use this printer code for multiple notes' }).check();
-  await printerScan(page);
-  const scanner = page.getByRole('dialog', { name: 'Scan banknote with camera' });
-  await page.evaluate(value => { window.ocrItems = [value]; }, item(note.serial));
-  await expect(scanner.getByText('Banknote queued.', { exact: false })).toBeVisible();
-  await page.evaluate(value => { window.ocrItems = [value]; }, item('R002A1'));
-  await expect(scanner.getByText('R002A1', { exact: true })).toBeVisible();
-  await expect(scanner.getByText(note.serial, { exact: true })).toHaveCount(0);
-  await page.evaluate(value => { window.ocrItems = [value]; }, item('X00000000011'));
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('ebt-web-queue')).map(n => [n.serial, n.printerCode])))
-    .toEqual([['X00000000011', 'R002A1'], [note.serial, 'R001A1']]);
   expect(await page.evaluate(() => window.cameraRequests)).toBe(1);
 });
 

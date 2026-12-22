@@ -6,7 +6,7 @@ Older entries describe those versions, including features since changed or remov
 
 Next version: **1.5.5**.
 
-- Allow scanning a new printer code without changing denomination when printer-code reuse is enabled.
+- Restored serial-only scanning in the preview when reusing a printer code.
 
 ## [1.5.4] - 2026-12-18
 
