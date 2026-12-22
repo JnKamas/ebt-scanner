@@ -6,6 +6,7 @@ Older entries describe those versions, including features since changed or remov
 
 ## [1.5.6] - 2026-12-22
 
+- Keep printer-code reuse unchanged when tapping a frequent comment. Prevent the same tap from opening the camera.
 - Retry failed queue saves, export an unsaved queue and finish interrupted photo cleanup after reopening. Remove accepted photos in batches.
 - Protect submissions across tabs and account changes. Show uncertain results separately and let users choose a location for each batch.
 - Point out the matching queue entry for duplicate serials and prevent invalid €500 pairings. Clear inherited codes when reuse is disabled.

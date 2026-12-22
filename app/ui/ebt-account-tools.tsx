@@ -58,10 +58,26 @@ function SuggestedField({ id, label, value, placeholder, autoComplete, multiline
 }) {
   const [focused, setFocused] = useState(false);
   const [filtering, setFiltering] = useState(false);
-  const pointerInteraction = useRef<{ id: number; button: HTMLButtonElement } | null>(null);
+  const pointerInteraction = useRef<{ id: number; button: HTMLButtonElement; touchId?: number } | null>(null);
   const matches = suggestions.filter((item) => !filtering || `${item.label} ${item.detail || ""}`.toLocaleLowerCase().includes(value.toLocaleLowerCase())).slice(0, 5);
   const listId = useId();
   const choose = (item: Suggestion) => { item.choose(); pointerInteraction.current = null; setFocused(false); };
+  function releaseSuggestion(point: { clientX: number; clientY: number }, touchEnd?: React.TouchEvent) {
+    const button = pointerInteraction.current?.button;
+    pointerInteraction.current = null;
+    if (!button?.isConnected || !button.hasAttribute("data-suggestion")) return;
+    // A native touch can generate a second click on whatever moves under the
+    // finger. Cancel that click before selecting and collapsing the list.
+    if (touchEnd) {
+      if (!touchEnd.cancelable) return; // Let the browser deliver the ordinary button click.
+      touchEnd.preventDefault();
+    }
+    const bounds = button.getBoundingClientRect();
+    if (point.clientX < bounds.left || point.clientX >= bounds.right
+      || point.clientY < bounds.top || point.clientY >= bounds.bottom) return;
+    button.click();
+    if (touchEnd) document.getElementById(id)?.blur();
+  }
   const shared = {
     id, value, placeholder, autoComplete: autoComplete || "off",
     onFocus: () => { activate(); setFocused(true); setFiltering(false); },
@@ -81,16 +97,18 @@ function SuggestedField({ id, label, value, placeholder, autoComplete, multiline
       // Keep the list open if the input blurs before the button activates.
       pointerInteraction.current = { id: event.pointerId, button };
       if (event.pointerType === "mouse") event.preventDefault();
-    }} onPointerUp={(event) => {
+    }} onTouchStart={(event) => {
       const pressed = pointerInteraction.current;
-      if (!pressed || pressed.id !== event.pointerId) return;
-      pointerInteraction.current = null;
-      const { button } = pressed;
-      if (!button.isConnected || !button.hasAttribute("data-suggestion")) return;
-      // Release can reach the list after blur, even when no click follows.
-      const bounds = button.getBoundingClientRect();
-      if (event.clientX >= bounds.left && event.clientX < bounds.right
-        && event.clientY >= bounds.top && event.clientY < bounds.bottom) button.click();
+      if (event.touches.length !== 1) pointerInteraction.current = null;
+      else if (pressed) pressed.touchId = event.touches[0].identifier;
+    }} onTouchEnd={(event) => {
+      const touch = event.changedTouches[0];
+      if (touch && pointerInteraction.current?.touchId === touch.identifier) releaseSuggestion(touch, event);
+    }} onTouchCancel={() => { pointerInteraction.current = null; }} onPointerUp={(event) => {
+      const pressed = pointerInteraction.current;
+      // Touchend follows pointerup. Keep the button mounted until then.
+      // Pointer-only releases can reach the list after blur without a click.
+      if (pressed?.id === event.pointerId && pressed.touchId === undefined) releaseSuggestion(event);
     }} onPointerCancel={(event) => {
       if (pointerInteraction.current?.id === event.pointerId) pointerInteraction.current = null;
     }}>

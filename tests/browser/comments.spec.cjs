@@ -1,4 +1,4 @@
-const { test, expect } = require('@playwright/test');
+const { test, expect, devices } = require('@playwright/test');
 const { setup, note, fillLocation } = require('./fixtures.cjs');
 
 test('a comment suggestion applies when touch release is retargeted and click is missing', async ({ page }) => {
@@ -51,4 +51,52 @@ test('the latest comment reaches EBT when Scan opens immediately after selecting
     page.getByRole('button', { name: 'Submit queue (1)' }).click(),
   ]);
   expect(submission.postDataJSON().notes[0].comment).toBe('Café & bakery');
+});
+
+test.describe('frequent comments on a phone', () => {
+  const { defaultBrowserType, ...phone } = devices['iPhone 13'];
+  test.use(phone);
+
+  async function showComments(page, reuse, comments) {
+    await setup(page, { signedIn: true, preferences: { 'ebt-web-reuse-printer-code': String(reuse) } });
+    await page.route('**/api/ebt/suggestions?kind=comments&*', route => route.fulfill({
+      json: { data: comments.map(comment => ({ comment, amount: 3 })) },
+    }));
+    await page.goto('/');
+    await fillLocation(page);
+    await page.locator('#entry-comment').tap();
+  }
+
+  for (const enabled of [false, true]) {
+    test(`tapping a frequent comment leaves printer reuse ${enabled ? 'on' : 'off'} until explicitly changed`, async ({ page }) => {
+      await showComments(page, enabled, ['Café', 'Corner shop']);
+      const reuse = page.getByRole('checkbox', { name: 'Use this printer code for multiple notes' });
+      await expect(reuse).toBeChecked({ checked: enabled });
+      await page.getByRole('button', { name: /Café/ }).tap();
+      await expect(page.locator('#entry-comment')).toHaveValue('Café');
+      await expect(page.getByRole('list', { name: 'Comment suggestions' })).toHaveCount(0);
+      await expect(reuse).toBeChecked({ checked: enabled });
+      await page.reload();
+      await expect(page.locator('#entry-comment')).toHaveValue('Café');
+      await expect(reuse).toBeChecked({ checked: enabled });
+      await reuse.tap();
+      await expect(reuse).toBeChecked({ checked: !enabled });
+    });
+  }
+
+  test('tapping a lower suggestion cannot open the camera underneath it', async ({ page }) => {
+    const third = 'ATM round the corner from the supermarket';
+    await showComments(page, false, ['Supermarket with a little room', 'Corner shop down the street', third]);
+    const scan = page.getByRole('button', { name: 'Scan', exact: true });
+    await expect(scan).toBeEnabled();
+    await scan.evaluate(button => {
+      window.scanClicks = 0;
+      button.addEventListener('click', () => window.scanClicks++);
+    });
+    await page.getByRole('button', { name: /ATM round/ }).tap({ position: { x: 70, y: 12 } });
+    await expect(page.locator('#entry-comment')).toHaveValue(third);
+    expect(await page.evaluate(() => window.scanClicks)).toBe(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(await page.evaluate(() => window.cameraRequests)).toBe(0);
+  });
 });

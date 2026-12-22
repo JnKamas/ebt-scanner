@@ -6,7 +6,7 @@ Automated tests cover scanning, note entry, saved drafts, sign-in and submission
 handling. They use made-up account data and simulated EBT responses. You can see the
 results in [GitHub Actions](https://github.com/JnKamas/ebt-scanner/actions).
 
-Release **1.5.6** adds 29 tests covering queue and photo recovery, duplicate entries, submissions across tabs, stalled scans, location selection and incomplete hit journeys.
+Release **1.5.6** adds 32 tests covering frequent comment taps, queue and photo recovery, duplicate entries, submissions across tabs, stalled scans, location selection and incomplete hit journeys.
 
 Release **1.5.5** names hit partners and shows the longest journeys first after submission.
 
