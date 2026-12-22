@@ -49,13 +49,13 @@ test('disabled reuse clears inherited code after reload, manual and edited dupli
   await page.locator('#printer-code').fill('R002A1');
   await page.locator('#serial-number').fill(note.serial);
   await page.getByText('Finish', { exact: true }).click();
-  await expect(page.locator('main').getByRole('alert')).toContainText('already queued');
+  await expect(page.locator('main').getByRole('alert')).toContainText(note.serial + ' is already queued as Banknote 1/1');
   await page.locator('#serial-number').fill('X00000000011');
   await page.getByText('Finish', { exact: true }).click();
   await page.getByRole('button', { name: 'Edit X00000000011' }).click();
   await page.getByLabel('Serial number', { exact: true }).fill(note.serial);
   await page.getByText('Save changes').click();
-  await expect(page.locator('main').getByRole('alert')).toContainText('already queued');
+  await expect(page.locator('main').getByRole('alert')).toContainText(note.serial + ' is already queued as Banknote 2/2');
   await expect(page.locator('.note-list article')).toHaveCount(2);
 });
 

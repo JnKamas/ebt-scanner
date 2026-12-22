@@ -8,7 +8,8 @@ Next version: **1.5.6**.
 
 - Retry failed queue saves, export an unsaved queue and finish interrupted photo cleanup after reopening. Remove accepted photos in batches.
 - Protect submissions across tabs and account changes. Show uncertain results separately and let users choose a location for each batch.
-- Prevent duplicate serials and invalid €500 pairings. Clear inherited codes when reuse is disabled and keep partial addresses intact during sign-in.
+- Point out the matching queue entry for duplicate serials and prevent invalid €500 pairings. Clear inherited codes when reuse is disabled.
+- Keep partial addresses intact during sign-in and offer the full EBT address as a separate choice.
 - Restart stalled recognition, distinguish overlapping serials and allow manual entry during scanner preparation. Improve camera keyboard navigation and comment validation.
 - Show available hit partners and distinguish missing journey details from zero days or kilometres.
 - Expand regression coverage and update semver to 7.8.6.

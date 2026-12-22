@@ -164,6 +164,13 @@ test('a sign-in cannot fill a partial address with a postcode from another city'
   await expect(page.locator('.account-card')).toBeVisible();
   await page.getByRole('button', { name: 'Entry', exact: true }).click();
   await expect(page.getByLabel('Postal code', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('City', { exact: true })).toHaveValue('Berlin');
+  const useAddress = page.getByRole('button', { name: /Use EBT address · 81101 Bratislava, Slovakia/ });
+  await useAddress.click();
+  await expect(page.getByLabel('Country', { exact: true })).toHaveValue('Slovakia');
+  await expect(page.getByLabel('City', { exact: true })).toHaveValue('Bratislava');
+  await expect(page.getByLabel('Postal code', { exact: true })).toHaveValue('81101');
+  await expect(useAddress).toHaveCount(0);
 });
 
 test('a stale editor cannot replace a newer version saved in another tab', async ({ page, context }) => {

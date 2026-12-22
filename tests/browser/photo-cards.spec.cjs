@@ -30,8 +30,8 @@ async function counts(page) {
     return { banknotes: values[0], crops: values[1] };
   });
 }
-async function seed(page, count, legacy = false) {
-  await page.evaluate(async ({ count, legacy, note }) => {
+async function seed(page, count, legacy = false, serials = []) {
+  await page.evaluate(async ({ count, legacy, note, serials }) => {
     const canvas = document.createElement('canvas'); canvas.width = 300; canvas.height = 150;
     const context = canvas.getContext('2d'); context.fillStyle = 'green'; context.fillRect(100, 50, 40, 20);
     const image = canvas.toDataURL('image/jpeg');
@@ -41,14 +41,14 @@ async function seed(page, count, legacy = false) {
       const photo = (id, target, value) => ({ id, target, value, printerCode: 'R001A1', denomination: '20', capturedAt: '2026-11-10T10:00:00Z', image, width: 300, height: 150, ...(legacy ? {} : { cropVersion: 1 }), boxes: [{ x0: 100, y0: 50, x1: 140, y1: 70 }], confidences: [0.95] });
       tx.objectStore('photos').put(photo('shared-printer', 'printerCode', 'R001A1'));
       for (let i = 0; i < count; i++) {
-        const serial = `X${String(i).padStart(11, '0')}`;
+        const serial = serials[i] ?? `X${String(i).padStart(11, '0')}`;
         tx.objectStore('photos').put(photo(`serial-${i}`, 'serial', serial));
         tx.objectStore('cards').put({ ...note, id: `banknote-${i}`, serial, printerPhotoId: 'shared-printer', serialPhotoId: `serial-${i}` });
       }
       tx.oncomplete = resolve; tx.onabort = () => reject(tx.error);
     });
     db.close();
-  }, { count, legacy, note });
+  }, { count, legacy, note, serials });
 }
 
 test('complete scans retain paired crops for review and remove the banknote after confirmed submission', async ({ page }) => {
@@ -363,7 +363,7 @@ test('a failed post-submission cleanup resumes after reload and keeps a shared c
     ...entry, serial: i ? 'X00000000011' : note.serial,
   }));
   await start(page, { signedIn: true, notes });
-  await seed(page, 2);
+  await seed(page, notes.length, false, notes.map(row => row.serial));
   await history(page);
   await expect(page.locator('.note-list .code-photo')).toHaveCount(4);
   await page.route('**/api/ebt/notes', route => route.fulfill({ json: { results: [
@@ -382,4 +382,67 @@ test('a failed post-submission cleanup resumes after reload and keeps a shared c
   await history(page);
   await expect.poll(() => counts(page)).toEqual({ banknotes: 1, crops: 2 });
   await expect(page.locator('.note-list .code-photo')).toHaveCount(2);
+});
+
+test('25 acceptances clean up in one pass and keep both photos on the remaining note', async ({ page }) => {
+  const notes = Array.from({ length: 26 }, (_, i) => {
+    const digits = String(i).padStart(10, '0');
+    const sum = [...digits].reduce((total, digit) => total + Number(digit), 0);
+    return { ...seededNote(i), serial: 'X' + digits + ((11 - sum % 9) % 9) };
+  });
+  await start(page, { notes, signedIn: true });
+  await seed(page, notes.length, false, notes.map(row => row.serial));
+  await history(page);
+  await expect(page.locator('.note-list .code-photo')).toHaveCount(52);
+  await page.evaluate(() => {
+    const cursor = IDBObjectStore.prototype.openCursor;
+    window.scans = [];
+    IDBObjectStore.prototype.openCursor = function(...args) {
+      if (this.transaction.db.name === 'ebt-scan-photos') window.scans.push(this.name);
+      return cursor.apply(this, args);
+    };
+  });
+  let sent;
+  await page.route('**/api/ebt/notes', route => {
+    sent = route.request().postDataJSON().notes;
+    return route.fulfill({ json: { results: sent.map(({ id }) => ({ id, result: { status: 0 } })) } });
+  });
+  await page.getByRole('button', { name: /^Submit queue/ }).click();
+  await expect(page.locator('.note-list article')).toHaveCount(1);
+  expect(sent.map(row => row.id)).toEqual(notes.slice(0, 25).map(row => row.id));
+  await expect.poll(() => counts(page)).toEqual({ banknotes: 1, crops: 2 });
+  expect(await page.evaluate(() => window.scans)).toEqual(['cards', 'photos']);
+  await page.reload();
+  await history(page);
+  await expect(page.locator('.note-list .code-photo')).toHaveCount(2);
+  await expect(page.locator('.note-list')).toContainText(notes[25].serial);
+});
+
+test('retrying a failed queue write recovers both scans and their shared printer photo', async ({ page }) => {
+  await start(page);
+  await fillLocation(page);
+  await page.getByRole('checkbox', { name: 'Use this printer code for multiple notes' }).check();
+  await printerScan(page);
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    window.failSave = true;
+    Storage.prototype.setItem = function(key, value) {
+      if (window.failSave && key === 'ebt-web-queue') throw Error('temporary error');
+      original.call(this, key, value);
+    };
+  });
+  for (const serial of [note.serial, 'X00000000011']) {
+    await page.evaluate(value => { window.ocrItems = [value]; }, item(serial));
+    await expect(page.getByText(serial, { exact: true })).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Close camera' }).click();
+  await expect(page.getByText(/2 unsaved notes/)).toBeVisible();
+  await page.evaluate(() => { window.failSave = false; });
+  await page.getByText('Retry saving queue').click();
+  await expect(page.getByText('Retry saving queue')).toHaveCount(0);
+  await expect.poll(() => counts(page)).toEqual({ banknotes: 2, crops: 3 });
+  await page.reload();
+  await history(page);
+  await expect(page.locator('.note-list article')).toHaveCount(2);
+  await expect(page.locator('.note-list .code-photo')).toHaveCount(4);
 });

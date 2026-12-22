@@ -392,3 +392,5 @@ body:has(.shell-iphone) { padding:0; }
 .note-list .queue-actions .save-inline-note { color:#062c2e; }
 .note-list .queue-actions > button:not(.edit-note) { color:#536474; }
 .scanner-dialog button:disabled { opacity:.55; }
+
+.entry-panel .saved-location { min-height:44px; margin:0 2px 6px; padding:6px 0; font-size:14px; text-align:left; overflow-wrap:anywhere; }

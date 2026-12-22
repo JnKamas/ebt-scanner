@@ -56,5 +56,5 @@ export function commentError(value: string) {
 
 export function duplicateSerial(notes: Note[], serial: string, editingId?: string) {
   const value = clean(serial);
-  return notes.some(note => note.id !== editingId && clean(note.serial) === value);
+  return notes.find(note => note.id !== editingId && clean(note.serial) === value);
 }

@@ -14,7 +14,7 @@ import { cropScanPhoto } from "../lib/scan-photo-crop";
 import { locateAddress, locationPermissionMessage } from "../lib/location";
 import { findValidCode, minimumOcrConfidence, ScanTarget, selectSerial } from "../lib/banknote-scan";
 import type { createOcrWorker } from "../lib/ocr-client";
-import { locationKey, submissionBatch } from "../lib/note-queue";
+import { locationKey, newestFirst, submissionBatch } from "../lib/note-queue";
 import { blankDraft, clean, commentError, duplicateSerial, denominations, isCodeValid, isSerialValid, noteErrors, Note } from "../lib/note-validation";
 import { finishPhotoCleanup, LocalSnapshot, Pending, readLocalState, removeSavedRows, sameRow, writeLocalState, writePendingSubmission } from "../lib/local-state";
 
@@ -29,6 +29,17 @@ type ScanTimeout = { message: string; target: ScanTarget; reviewAfterPrinter: bo
 
 const scanLocationHint = "Enter the country, postal code, and city before scanning.";
 const queuedSerialHint = "This serial number is already queued. Scan a different banknote.";
+
+function duplicateWarning(notes: Note[], serial: string, editingId?: string) {
+  const match = duplicateSerial(notes, serial, editingId);
+  if (!match) return "";
+  const number = newestFirst(notes).indexOf(match) + 1;
+  return `${match.serial} is already queued as Banknote ${number}/${notes.length} (€${match.denomination}, ${match.city}). Check that entry in Queue.`;
+}
+
+function accountLocation(account: EbtAccount) {
+  return { country: String(account.my_country ?? ""), city: String(account.my_city ?? ""), postalCode: String(account.my_zip ?? "") };
+}
 
 function CameraOptions({ cameras, deviceId }: { cameras: MediaDeviceInfo[]; deviceId: string }) {
   return <>
@@ -421,6 +432,7 @@ export default function EbtScanner({ version }: { version: string }) {
   const codeOk = isCodeValid(clean(draft.printerCode));
   const denominationOk = denominations.includes(draft.denomination);
   const scanLocationOk = hasScanLocation(draft);
+  const savedLocation = account && !scanLocationOk ? accountLocation(account) : null;
   const canScan = storageReady && scanLocationOk && ocrStatus !== "loading" && !isScanning && !cameraPending;
   const locations = useMemo(() => {
     const groups = new Map<string, Note[]>();
@@ -936,7 +948,8 @@ export default function EbtScanner({ version }: { version: string }) {
   function addNote(keepVisible: boolean) {
     const currentDraft = draftRef.current;
     const errors = noteErrors(currentDraft);
-    if (duplicateSerial(notesRef.current, currentDraft.serial)) errors.push(queuedSerialHint);
+    const duplicate = duplicateWarning(notesRef.current, currentDraft.serial);
+    if (duplicate) errors.push(duplicate);
     if (errors.length) {
       setScanMessage(errors.join(" "));
       return false;
@@ -962,7 +975,8 @@ export default function EbtScanner({ version }: { version: string }) {
     if (!sameRow(editingOriginal.current ?? undefined, notesRef.current.find(row => row.id === note.id))) {
       return "This banknote changed in another tab. Copy your edits before cancelling and reopening it.";
     }
-    if (duplicateSerial(notesRef.current, note.serial, note.id)) return queuedSerialHint;
+    const duplicate = duplicateWarning(notesRef.current, note.serial, note.id);
+    if (duplicate) return duplicate;
     const errors = noteErrors(note);
     if (errors.length) return errors.join(" ");
     if (!notesRef.current.some((queued) => queued.id === note.id)) return "This banknote is no longer queued. Cancel editing and review the list.";
@@ -1015,7 +1029,7 @@ export default function EbtScanner({ version }: { version: string }) {
 
   function applyEbtDefaults(ebtAccount: EbtAccount) {
     updateDraft(current => current.country.trim() || current.city.trim() || current.postalCode.trim() ? current
-      : { ...current, country: ebtAccount.my_country || "", city: ebtAccount.my_city || "", postalCode: ebtAccount.my_zip || "" });
+      : { ...current, ...accountLocation(ebtAccount) });
   }
 
   async function login(event: FormEvent<HTMLFormElement>) {
@@ -1121,9 +1135,9 @@ export default function EbtScanner({ version }: { version: string }) {
     const isCurrent = () => generation === accountRequestRef.current;
     const invalid = batch.flatMap(note => noteErrors(note));
     if (invalid.length) { setMessage(invalid[0]); return; }
-    if (batch.some(note => duplicateSerial(notes, note.serial, note.id))) {
-      setMessage("Duplicate serial number. Review the matching queue entries before submitting.");
-      return;
+    for (const note of batch) {
+      const duplicate = duplicateWarning(notes, note.serial, note.id);
+      if (duplicate) { setMessage(duplicate); return; }
     }
 
     const attempt = crypto.randomUUID();
@@ -1312,6 +1326,10 @@ export default function EbtScanner({ version }: { version: string }) {
       {tab === "entry" && <section className="entry-panel">
         <div className="section-heading"><span>Where did you get it?</span><button onClick={useLocation} disabled={isLocating}>{isLocating ? "Finding location…" : "Use my location"}</button></div>
         {locationMessage && <p className="notice location-notice" role="status">{locationMessage}</p>}
+        {savedLocation && hasScanLocation(savedLocation) && <button className="text-button saved-location" type="button" disabled={isLocating} onClick={() => {
+          updateDraft(current => ({ ...current, ...savedLocation }));
+          setLocationMessage("");
+        }}>Use EBT address · {savedLocation.postalCode} {savedLocation.city}, {savedLocation.country}</button>}
         <EntryLocationFields key={account?.username || "signed-out"} signedIn={Boolean(account)} location={draft} comment={draft.comment} onChange={update} onChoose={(location) => updateDraft((current) => ({ ...current, ...location }))} />
 
         {!cameraOpen && commentError(draft.comment) && <p className="notice" role="alert">{commentError(draft.comment)}</p>}

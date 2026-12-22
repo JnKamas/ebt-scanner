@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { Note } from "../lib/note-validation";
+import { newestFirst } from "../lib/note-queue";
 import { deleteSubmittedScanNoteCards, ScanNoteCard, type ScanPhoto } from "../lib/scan-photos";
 import type { ScanTarget } from "../lib/banknote-scan";
 import BanknotePhotoCard from "./banknote-photo-card";
@@ -42,7 +43,7 @@ export default function BanknoteQueueList({ notes, uncertainIds, isSubmitting, e
     if (window.confirm(`Delete banknote ${note.serial} and its code crops from this browser? This cannot be undone.`)) onRemove(note.id);
   }
 
-  const banknotes = [...notes].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const banknotes = newestFirst(notes);
   return <>
     {error && <p className="notice" role="alert">{error} <button type="button" onClick={() => setRevision((value) => value + 1)}>Retry</button></p>}
     {!busy && !error && banknotes.length === 0 && <div className="empty"><span>◌</span><h2>No banknotes yet</h2><p>Scanned and manually added banknotes will appear here.</p></div>}
