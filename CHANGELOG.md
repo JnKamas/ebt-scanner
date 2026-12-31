@@ -8,6 +8,7 @@ Older entries describe those versions, including features since changed or remov
 
 - Keep desktop content above the navigation bar and match the Settings icon to the active tab color.
 - Hide navigation while scanning and cover the bottom edge of the iPhone Home Screen app with the camera background.
+- Update js-yaml to 4.3.3 to address excessive memory use when parsing YAML.
 
 ## [1.5.6] - 2026-12-22
 
