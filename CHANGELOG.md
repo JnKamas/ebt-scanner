@@ -6,6 +6,9 @@ Older entries describe those versions, including features since changed or remov
 
 Next version: **1.5.7**.
 
+- Keep desktop content above the navigation bar and match the Settings icon to the active tab color.
+- Hide navigation while scanning and cover the bottom edge of the iPhone Home Screen app with the camera background.
+
 ## [1.5.6] - 2026-12-22
 
 - Keep printer-code reuse unchanged when tapping a frequent comment. Prevent the same tap from opening the camera.

@@ -1419,9 +1419,20 @@ export default function EbtScanner({ version }: { version: string }) {
       </section>}
     </div>
 
-    <nav className="bottom-nav" aria-label="Main navigation" hidden={keyboardViewport !== null}>
+    <nav className="bottom-nav" aria-label="Main navigation" hidden={cameraOpen || keyboardViewport !== null}>
       {(["entry", "queue", "profile", "settings"] as const).map((item) => <button type="button" key={item} className={tab === item ? "active" : ""} aria-current={tab === item ? "page" : undefined} onClick={() => setTab(item)}>
-        <span aria-hidden="true">{item === "profile" ? <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="12" cy="8" r="3.5" /><path d="M5 21v-2a7 7 0 0 1 14 0v2" /></svg> : { entry: "+", queue: "\u2261", settings: "\u2699" }[item]}</span>
+        <span aria-hidden="true">
+          {item === "profile" ? (
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+              <circle cx="12" cy="8" r="3.5" /><path d="M5 21v-2a7 7 0 0 1 14 0v2" />
+            </svg>
+          ) : item === "settings" ? (
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+              <path d="M10 2h4l.6 2.4 2.1.9 2.1-1.2 2.1 2.1-1.2 2.1.9 2.1L23 11v2l-2.4.6-.9 2.1 1.2 2.1-2.1 2.1-2.1-1.2-2.1.9L14 22h-4l-.6-2.4-2.1-.9-2.1 1.2-2.1-2.1 1.2-2.1-.9-2.1L1 13v-2l2.4-.6.9-2.1-1.2-2.1 2.1-2.1 2.1 1.2 2.1-.9Z" />
+              <circle cx="12" cy="12" r="3.4" />
+            </svg>
+          ) : item === "entry" ? "+" : "\u2261"}
+        </span>
         {{ entry: "Entry", queue: "Queue", profile: "Profile", settings: "Settings" }[item]}{item === "queue" && notes.length > 0 && <b>{notes.length}</b>}
       </button>)}
     </nav>
